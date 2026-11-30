@@ -1,4 +1,6 @@
 import {copy, labels, languages} from "./copy.js";
+import {createTabReminders} from "./reminders.js";
+import {hinglishSpeech, normalizeSpeech, matchingVoices, createSpeechPlayer} from "./speech.js";
 
 const $ = (id) => document.getElementById(id);
 const visible = (id, yes) => { $(id).hidden = !yes; };
@@ -18,10 +20,18 @@ try {
 let recognition = null, isDemo = false, confirmed = null, misses = 0, previewUrl;
 let canRemind = false, pendingTime = "", reminders = null, alertFailed = false;
 let rxNote = "", reminderNote = "", audioFailed = false;
-let audioVersion = 0, audioTimer, activeUtterance;
+let speechError = "", languageVersion = 0;
+const diagnosticsEnabled = document.body.dataset.voiceDiagnostics === "on";
+let diagnostics = null, playbackObservation = {status:"idle"}, lastDiagnosticError = null;
 let understanding = "notStarted", attempts = 0, editingReminderId = null;
 let aiState = "loading", statusFailure = "statusError", statusVersion = 0, lastAlertDay = "";
-let coverage = {};
+let coverage = {}, uploadState = "";
+let currentImageFile = null;
+const tabReminders = document.body.dataset.reminderStorage === "session"
+  ? createTabReminders({
+    getItem: (key) => sessionStorage.getItem(key),
+    setItem: (key, value) => sessionStorage.setItem(key, value),
+  }) : null;
 const noticesSent = new Set();
 const reviewFields = {};
 const t = (key) => copy[key][languages[lang]];
@@ -35,12 +45,7 @@ try {
 } catch { /* Voice selection works without persistent storage. */ }
 const voiceKey = (voice) => voice.voiceURI || voice.name;
 function availableVoices(locale = speechLang()) {
-  try {
-    const base = locale.slice(0, 2).toLowerCase();
-    return Array.from(synth?.getVoices() || [])
-      .filter((voice) => typeof voice.lang === "string" && voice.lang.toLowerCase().replaceAll("_", "-").split("-")[0] === base)
-      .sort((a, b) => Number(b.lang.toLowerCase() === locale.toLowerCase()) - Number(a.lang.toLowerCase() === locale.toLowerCase()));
-  } catch { return []; }
+  return matchingVoices(synth, locale);
 }
 function selectedVoice(locale = speechLang()) {
   const voices = availableVoices(locale);
@@ -57,13 +62,43 @@ function refreshVoiceChoices() {
     $("speech-voice").append(option);
   }
   $("speech-voice").disabled = !voices.length;
+  const english = availableVoices("en-IN"), selectedEnglish = selectedVoice("en-IN");
+  $("technical-voice").replaceChildren();
+  for (const voice of english) {
+    const option = document.createElement("option");
+    option.value = voiceKey(voice); option.textContent = `${voice.name} · ${voice.lang}`;
+    option.selected = voiceKey(voice) === voiceKey(selectedEnglish);
+    $("technical-voice").append(option);
+  }
+  $("technical-voice").disabled = !english.length;
+  visible("technical-voice-settings", lang !== "en");
   $("voice-choice-note").textContent = t(!synth ? "noAudio" : voices.length ? "voiceAvailable" : "voiceMissing");
+  diagnostics?.refresh();
 }
-// Only static copy is translated here. Dynamic source-bound speech comes from the API.
-function speechCopy(text) {
-  if (lang !== "mix") return text;
-  return Object.values(copy).find((values) => values[languages.mix] === text)?.[languages.hi] || "";
+// Preserve mixed-language wording; only the closed authored Hindi lexicon is
+// respelled for speech. Source names/quoted unknowns are never transliterated.
+function speechCopy(text, mode = lang, medicine = confirmed?.medicine || "") {
+  return mode === "mix" ? hinglishSpeech(text, medicine, confirmed ? Object.values(confirmed) : []) : normalizeSpeech(text);
 }
+const player = synth ? createSpeechPlayer({
+  synth, Utterance: window.SpeechSynthesisUtterance, chooseVoice: selectedVoice,
+  onState: setState,
+  onEvent: (event) => {
+    if (!diagnosticsEnabled) return;
+    const {error:previousError, ...previous} = playbackObservation;
+    playbackObservation = {...previous, ...event};
+    if (event.error) lastDiagnosticError = {code:event.error, at:new Date().toISOString()};
+    diagnostics?.refresh();
+  },
+  onWaiting: () => { $("voice-choice-note").textContent = t("voiceWaiting"); },
+  onError: (code) => {
+    speechError = code;
+    $("audio-note").dataset.ttsError = code;
+    audioFailed = true;
+    $("audio-note").textContent = t(code === "voice-unavailable" ? "voiceMissing"
+      : code === "not-allowed" ? "audioBlocked" : "audioError");
+  },
+}) : null;
 
 for (const key of keys) {
   const box = document.createElement("div");
@@ -98,12 +133,14 @@ function syncControls() {
   }
   $("auto-speak").disabled = !synth;
   $("stop-audio").disabled = !synth;
+  diagnostics?.refresh();
 }
 
 function setState(next) {
   state = next;
   $("state").dataset.state = next;
   if ($("state").textContent !== t(next)) $("state").textContent = t(next);
+  diagnostics?.refresh();
 }
 
 function paintLanguage() {
@@ -118,9 +155,10 @@ function paintLanguage() {
   }
   $("chat-input").placeholder = t("type");
   $("voice-note").textContent = t(Recognition ? "voicePrivacy" : "noMic");
-  $("audio-note").textContent = !synth ? t("noAudio") : audioFailed ? t("audioError") : "";
+  $("audio-note").textContent = !synth ? t("noAudio") : audioFailed ? t(speechError === "voice-unavailable" ? "voiceMissing" : speechError === "not-allowed" ? "audioBlocked" : "audioError") : "";
   $("rx-note").textContent = rxNote ? t(rxNote) : "";
   $("reminder-status").textContent = reminderNote ? t(reminderNote) : "";
+  paintUploadState();
   if (pendingTime) paintPendingTime();
   paintConfirmed();
   paintReminders();
@@ -132,68 +170,21 @@ function paintLanguage() {
 }
 
 function stopAudio() {
-  audioVersion++;
-  clearTimeout(audioTimer);
-  if (synth) synth.cancel();
-  activeUtterance = null;
+  player?.stop();
   if (state === "speaking") setState("ready");
 }
 
 async function speak(text, manual = false, locale = speechLang()) {
-  if (!synth || busy || recognition || (!manual && !$("auto-speak").checked)) return;
-  stopAudio();
-  audioFailed = false;
+  if (!player || busy || recognition || (!manual && !$("auto-speak").checked)) return;
+  audioFailed = false; speechError = "";
+  delete $("audio-note").dataset.ttsError;
   $("audio-note").textContent = "";
-  const version = audioVersion;
-  let voice = selectedVoice(locale);
-  if (!voice) {
-    $("voice-choice-note").textContent = t("voiceWaiting");
-    await new Promise((resolve) => setTimeout(resolve, 1200));
-    if (version !== audioVersion) return;
-    refreshVoiceChoices();
-    voice = selectedVoice(locale);
-  }
-  if (!voice || !text) {
-    $("audio-note").textContent = t(!voice ? "voiceMissing" : "audioError");
-    setState("error");
-    return; // Never silently send Hindi to the system's default English voice.
-  }
-  const chunks = text.split(/\n+/).filter(Boolean);
-  const failed = () => {
-    if (version !== audioVersion) return;
-    stopAudio();
-    audioFailed = true;
-    $("audio-note").textContent = t("audioError");
-    setState("error");
-  };
-  const next = () => {
-    if (version !== audioVersion) return;
-    clearTimeout(audioTimer);
-    if (!chunks.length) {
-      activeUtterance = null;
-      setState("ready");
-      return;
-    }
-    const utterance = new SpeechSynthesisUtterance(chunks.shift());
-    activeUtterance = utterance;
-    utterance.lang = locale;
-    utterance.rate = 0.87;
-    utterance.voice = voice;
-    utterance.onstart = () => {
-      if (version !== audioVersion) return;
-      setState("speaking");
-      clearTimeout(audioTimer);
-      audioTimer = setTimeout(failed, 30000);
-    };
-    utterance.onend = next;
-    utterance.onerror = failed;
-    audioTimer = setTimeout(failed, 6500);
-    try { synth.speak(utterance); } catch { failed(); }
-  };
-  next();
+  await player.speak(text, locale);
+  refreshVoiceChoices();
 }
 
 function entry(who, text, source = "rules", playbackText = speechCopy(text)) {
+  if (lang === "mix") playbackText = speechCopy(text);
   const row = document.createElement("article");
   row.className = `entry ${who}`;
   row.lang = document.documentElement.lang;
@@ -223,7 +214,7 @@ function entry(who, text, source = "rules", playbackText = speechCopy(text)) {
 
 function answer(text, source = "rules", aloud = true, playbackText = speechCopy(text)) {
   entry("assistant", text, source, playbackText);
-  if (aloud) speak(playbackText);
+  if (aloud) speak(lang === "mix" ? speechCopy(text) : playbackText);
 }
 
 function begin() {
@@ -239,6 +230,10 @@ function finish(next = "ready") {
 }
 
 async function api(path, options = {}, timeout = 8500) {
+  if (tabReminders && /^\/api\/reminders(?:\/|$)/.test(path)) {
+    try { return tabReminders.request(path, options); }
+    finally { paintReminderScope(); }
+  }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
   try {
@@ -314,6 +309,9 @@ function preview({demo = false, file = null, fields = {}} = {}) {
   visible("demo-banner", demo);
   visible("demo-paper", demo);
   $("demo-paper").textContent = demo ? keys.map((key) => `${label(key)}: ${fields[key]}`).join("\n") : "";
+  currentImageFile = file;
+  visible("image-tools", !!file);
+  setUploadState("");
   setRxNote("");
 }
 
@@ -337,8 +335,8 @@ $("manual").onclick = () => {
 const chooseImage = () => { $("image").value = ""; $("image").click(); };
 $("upload").onclick = chooseImage;
 $("upload-again").onclick = chooseImage;
-$("image").onchange = async () => {
-  const file = $("image").files[0];
+$("image").onchange = () => { void uploadFile($("image").files[0]); };
+async function uploadFile(file) {
   if (!file) return;
   if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 8 * 1024 * 1024) {
     // Keep the previous verified session intact when a new file is invalid.
@@ -348,6 +346,7 @@ $("image").onchange = async () => {
   preview({file});
   begin();
   openReview();
+  setUploadState("uploadReading");
   try {
     const result = await api("/api/ocr", {
       method: "POST", headers: {"Content-Type": file.type}, body: file,
@@ -355,6 +354,7 @@ $("image").onchange = async () => {
     openReview(result.fields, result.flags, result.raw, result.outcome !== "candidates");
     if (result.outcome === "empty") setRxNote("ocrEmpty");
     else if (result.outcome === "review" || Object.values(result.flags).some((flag) => flag !== "candidate")) setRxNote("uncertainWarning");
+    setUploadState("uploadReady");
     finish();
     $("edit").focus();
   } catch (err) {
@@ -364,12 +364,44 @@ $("image").onchange = async () => {
       422: "ocrUnreadable",
       504: "ocrTimeout",
     };
+    setUploadState("uploadFailed");
     setRxNote(err.name === "AbortError" ? "ocrTimeout" : (noteMap[err.status] || "ocrDown"));
     editFields();
     finish("error");
     $("rx-medicine").focus();
   }
-};
+}
+
+function paintUploadState() {
+  $("upload-progress").textContent = uploadState ? t(uploadState) : "";
+  $("upload-progress").setAttribute("aria-busy", String(uploadState === "uploadReading"));
+  visible("upload-progress", !!uploadState);
+}
+function setUploadState(value) { uploadState = value; paintUploadState(); }
+async function rotateImage(direction) {
+  if (!currentImageFile || busy || recognition) return;
+  begin();
+  setUploadState("uploadReading");
+  try {
+    const image = new Image();
+    image.src = previewUrl;
+    await image.decode();
+    if (image.naturalWidth * image.naturalHeight > 12000000) throw new Error("Image too large");
+    const canvas = document.createElement("canvas");
+    canvas.width = image.naturalHeight;
+    canvas.height = image.naturalWidth;
+    const context = canvas.getContext("2d");
+    context.translate(canvas.width / 2, canvas.height / 2);
+    context.rotate(direction * Math.PI / 2);
+    context.drawImage(image, -image.naturalWidth / 2, -image.naturalHeight / 2);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+    if (!blob || blob.size > 8 * 1024 * 1024) throw new Error("Could not rotate within upload limit");
+    finish();
+    await uploadFile(new File([blob], "rotated-prescription.png", {type: "image/png"}));
+  } catch { setUploadState("uploadFailed"); finish("error"); setRxNote("rotationError"); }
+}
+$("rotate-left").onclick = () => { void rotateImage(-1); };
+$("rotate-right").onclick = () => { void rotateImage(1); };
 
 function editFields() {
   Object.values(reviewFields).forEach(({input}) => { input.readOnly = false; });
@@ -407,6 +439,7 @@ $("review").onsubmit = async (event) => {
   try {
     const result = await post("/api/explain", {rx, lang, demo: isDemo, confirmed: true});
     confirmed = rx;
+    setUploadState("");
     stage = result.teach ? "teach" : "chat";
     misses = 0;
     attempts = 0;
@@ -535,6 +568,10 @@ $("chat-mic").onclick = () => $("mic").onclick();
 document.querySelectorAll("[data-lang]").forEach((button) => {
   button.onclick = async () => {
     stopAudio();
+    const version = ++languageVersion;
+    audioFailed = false; speechError = "";
+    delete $("audio-note").dataset.ttsError;
+    setState("ready");
     lang = button.dataset.lang;
     try { localStorage.setItem("ss-language", lang); } catch { /* optional preference */ }
     paintLanguage();
@@ -542,23 +579,30 @@ document.querySelectorAll("[data-lang]").forEach((button) => {
     begin();
     try {
       const result = await post("/api/explain", {rx: confirmed, lang, demo: isDemo, confirmed: true});
+      if (version !== languageVersion) return;
       const text = stage === "chat" && result.teach
         ? result.text.split("\n").slice(0, -1).join("\n") : result.text;
       finish();
       const playback = stage === "chat" && result.teach
         ? result.speech_text?.split("\n").slice(0, -1).join("\n") : result.speech_text;
       answer(text, result.source, true, playback);
-    } catch { serviceError(); }
+    } catch { if (version === languageVersion) serviceError(); }
   };
 });
 $("read-welcome").onclick = () => speak(speechCopy(t("welcome")), true);
-$("test-voice").onclick = () => speak(t("voiceSample"), true);
+$("test-voice").onclick = () => speak(speechCopy(t("voiceSample")), true);
 $("speech-voice").onchange = () => {
   stopAudio();
   chosenVoices[speechLang().slice(0, 2)] = $("speech-voice").value;
   try { localStorage.setItem("ss-voices", JSON.stringify(chosenVoices)); } catch { /* optional */ }
 };
+$("technical-voice").onchange = () => {
+  stopAudio();
+  chosenVoices.en = $("technical-voice").value;
+  try { localStorage.setItem("ss-voices", JSON.stringify(chosenVoices)); } catch { /* optional */ }
+};
 synth?.addEventListener?.("voiceschanged", refreshVoiceChoices);
+window.addEventListener("pagehide", stopAudio);
 $("stop-audio").onclick = stopAudio;
 $("auto-speak").onchange = () => { if (!$("auto-speak").checked) stopAudio(); };
 
@@ -568,11 +612,16 @@ function paintPendingTime() {
   $("pending-reminder").textContent =
     `${t("daily")} · ${pendingTime}${demo ? ` · ${demoBanner}` : ""}`;
 }
+function paintReminderScope() {
+  $("reminder-scope").textContent = t(tabReminders
+    ? tabReminders.saved ? "scopeSession" : "scopeMemory" : "scopeServer");
+}
 function reminderStatus(key) {
   reminderNote = key;
   $("reminder-status").textContent = key ? t(key) : "";
 }
 function paintReminders() {
+  paintReminderScope();
   const list = $("reminder-list");
   list.replaceChildren();
   if (reminders?.length === 0) {
@@ -700,8 +749,8 @@ $("save-reminder").onclick = async () => {
     reminderStatus("savedOk");
     paintReminders();
     finish();
-  } catch {
-    reminderStatus("reminderError");
+  } catch (error) {
+    reminderStatus(error.status === 409 ? "duplicateReminder" : "reminderError");
     finish("error");
   }
 };
@@ -750,6 +799,9 @@ $("enable-notifications").onclick = async () => {
 };
 
 function paintJourney() {
+  visible("source-status", !!confirmed || stage === "review");
+  $("source-status").dataset.state = confirmed ? "confirmed" : "review";
+  $("source-status").textContent = t(confirmed ? "sourceConfirmed" : "sourceUnverified");
   $("understanding").textContent = t(understanding);
   $("understanding-panel").dataset.result = understanding;
   $("caregiver-summary").textContent = `${t(understanding)}
@@ -833,3 +885,37 @@ api("/api/reminders").then((items) => {
 }).catch(() => reminderStatus("reminderError"));
 setInterval(checkAlerts, 12000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) checkAlerts(); });
+
+// Explicit server-side development setting, never a public URL parameter.
+if (diagnosticsEnabled) {
+  import("./voice-diagnostics.js").then(({mountVoiceDiagnostics}) => {
+    const voiceData = (voice) => voice ? {name:voice.name, lang:voice.lang,
+      voiceURI:voice.voiceURI, localService:voice.localService} : null;
+    diagnostics = mountVoiceDiagnostics({
+      host: document.getElementById("main"),
+      getSnapshot: () => {
+        let voices = [], inventoryError = false;
+        try { voices = Array.from(window.speechSynthesis?.getVoices() || []); }
+        catch { inventoryError = true; }
+        return {
+          speechSynthesisAvailable:!!window.speechSynthesis,
+          utteranceAvailable:typeof window.SpeechSynthesisUtterance === "function",
+          voiceCount:voices.length, inventoryError,
+          hindiVoices:availableVoices("hi-IN").map(voiceData),
+          englishVoices:availableVoices("en-IN").map(voiceData),
+          selected:{hi:voiceData(selectedVoice("hi-IN")), en:voiceData(selectedVoice("en-IN"))},
+          appLanguage:lang, configuredSpeechLanguage:speechLang(), appStatus:state,
+          playback:player ? {...playbackObservation} : {status:"unsupported"},
+          lastError:lastDiagnosticError, canTest:!!player && !busy && !recognition,
+        };
+      },
+      testVoice: (text, locale) => { void speak(text, true, locale); },
+      stop:stopAudio, refreshVoices:refreshVoiceChoices,
+    });
+  }).catch(() => {
+    const note = document.createElement("p");
+    note.setAttribute("role", "alert");
+    note.textContent = "Development Voice Diagnostics could not load. The main app remains available.";
+    document.getElementById("main").append(note);
+  });
+}

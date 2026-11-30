@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="/assets/style.css">
   <script type="module" src="/assets/app.js"></script>
 </head>
-<body>
+<body data-reminder-storage="server" data-voice-diagnostics="off">
   <a class="skip" href="#main">Skip to main content</a>
   <header class="mast wrap">
     <span class="mark" aria-hidden="true">+</span>
@@ -55,8 +55,12 @@
           <select id="speech-voice" aria-describedby="voice-choice-note"></select>
           <button type="button" id="test-voice" data-audio data-copy="testVoice">Test voice</button>
         </div>
+        <div class="voice-settings" id="technical-voice-settings">
+          <label for="technical-voice" data-copy="technicalVoice">English voice for names and technical terms</label>
+          <select id="technical-voice" aria-describedby="voice-choice-note"></select>
+        </div>
         <p class="muted" id="voice-choice-note" role="status"></p>
-        <p class="muted" id="audio-note"></p>
+        <p class="muted" id="audio-note" role="status"></p>
         <p class="partial" id="partial"></p>
       </div>
     </section>
@@ -88,6 +92,12 @@
         <p class="demo-banner" id="demo-banner" hidden>DEMO — NOT FOR MEDICAL TREATMENT</p>
         <img id="preview" class="preview" alt="Uploaded prescription preview" hidden>
         <pre class="paper" id="demo-paper" hidden></pre>
+        <div class="buttons" id="image-tools" hidden>
+          <button type="button" id="rotate-left" data-lock data-copy="rotateLeft">Rotate left and read again</button>
+          <button type="button" id="rotate-right" data-lock data-copy="rotateRight">Rotate right and read again</button>
+        </div>
+        <p id="upload-progress" class="band" role="status" aria-live="polite" hidden></p>
+        <p id="source-status" class="source-status" role="status" hidden></p>
         <p id="rx-note" class="band" role="status" hidden></p>
         <details id="raw-box" hidden>
           <summary data-copy="raw">Unverified OCR text</summary><pre id="raw"></pre>
@@ -138,6 +148,7 @@
       <p class="step" data-copy="step3">Step 3</p>
       <h2 id="reminder-head" data-copy="reminders">Reminders</h2>
       <p data-copy="reminderHint">These are daily check-ins at times you choose, not a dose schedule. Delete them when no longer needed.</p>
+      <p id="reminder-scope" class="band" role="status"></p>
       <button class="primary" id="make-reminder" type="button" data-lock data-copy="make" hidden>Set a reminder</button>
       <form id="reminder-form" hidden>
         <label for="time" data-copy="time">Choose a local time</label>

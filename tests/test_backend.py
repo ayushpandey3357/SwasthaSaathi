@@ -328,3 +328,78 @@ def test_emergency_contact_present_without_api_or_confirmation(client):
     assert "does not book or dispatch an ambulance" in html
     assert "do not make test calls" in html
     assert "Outside India" in html
+
+
+
+def test_duplicate_checkins_rejected_without_losing_existing(client):
+    first = client.post("/api/reminders", json={"time": "09:17", "demo": True, "confirmed": True}).json()
+    duplicate = client.post("/api/reminders", json={"time": "09:17", "demo": True, "confirmed": True})
+    assert duplicate.status_code == 409
+    second = client.post("/api/reminders", json={"time": "10:17", "demo": True, "confirmed": True}).json()
+    conflict = client.patch(f"/api/reminders/{second['id']}", json={"time": "09:17", "confirmed": True})
+    assert conflict.status_code == 409
+    assert client.get("/api/reminders").json() == [first, second]
+    # Updating the same record to its current time is not a duplicate.
+    assert client.patch(f"/api/reminders/{first['id']}", json={"time": "09:17", "confirmed": True}).status_code == 200
+    # Fictional and non-demo check-ins do not silently become one another.
+    assert client.post("/api/reminders", json={"time": "09:17", "demo": False, "confirmed": True}).status_code == 201
+
+
+def test_serverless_startup_does_not_open_or_create_database(tmp_path, monkeypatch):
+    monkeypatch.setattr(service, "SERVERLESS", True)
+    forbidden = tmp_path / "must-not-exist" / "private.sqlite3"
+    monkeypatch.setattr(service, "DB_PATH", forbidden)
+    def forbidden_database():
+        raise AssertionError("Serverless must not open shared SQLite")
+    monkeypatch.setattr(service, "database", forbidden_database)
+    with TestClient(service.app, base_url="http://localhost") as browser:
+        page = browser.get("/")
+        assert page.status_code == 200 and 'data-reminder-storage="session"' in page.text
+        assert page.headers["cache-control"] == "no-store"
+        assert browser.get("/healthz").json() == {"status": "ok"}
+        assert browser.get("/api/demo").status_code == 200
+        assert browser.get("/assets/reminders.js").status_code == 200
+        assert browser.get("/api/reminders").status_code == 503
+        assert browser.post("/api/reminders", json={"time":"07:00","confirmed":True}).status_code == 503
+        assert browser.patch("/api/reminders/1", json={"time":"08:00","confirmed":True}).status_code == 503
+        assert browser.delete("/api/reminders/1").status_code == 503
+    assert not forbidden.parent.exists()
+
+
+def test_native_page_retains_explicit_server_storage(client):
+    page = client.get("/")
+    assert 'data-reminder-storage="server"' in page.text
+    assert page.headers["cache-control"] == "no-store"
+
+
+def test_serverless_environment_import_and_exact_host_allowlist():
+    """Fresh interpreter exercises real platform environment, not patched constants."""
+    import os
+    import sys
+    script = '''
+import app
+from fastapi.testclient import TestClient
+with TestClient(app.app, base_url="https://preview-test.vercel.app") as client:
+    for host in ("preview-test.vercel.app", "project-test.vercel.app", "demo.example.org"):
+        assert client.get("/", headers={"Host": host}).status_code == 200
+        assert client.get("/healthz", headers={"Host": host}).status_code == 200
+    for host in ("unrelated.vercel.app", "preview-test.vercel.app.evil.example"):
+        assert client.get("/healthz", headers={"Host": host}).status_code == 400
+    assert 'data-reminder-storage="session"' in client.get("/").text
+'''
+    result = subprocess.run([sys.executable, "-c", script], cwd=service.ROOT,
+        env={**os.environ, "VERCEL": "1", "VERCEL_URL": "preview-test.vercel.app",
+             "VERCEL_PROJECT_PRODUCTION_URL": "project-test.vercel.app",
+             "ALLOWED_HOSTS": "demo.example.org", "DB_PATH": "/proc/must-not-write/checkins.sqlite3"},
+        capture_output=True, text=True, timeout=20)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("enabled,marker", [(False, "off"), (True, "on")])
+def test_voice_diagnostics_requires_explicit_server_setting(client, monkeypatch, enabled, marker):
+    monkeypatch.setattr(service, "VOICE_DIAGNOSTICS", enabled)
+    response = client.get("/?voiceDiagnostics=1")
+    assert f'data-voice-diagnostics="{marker}"' in response.text
+    assert response.headers["cache-control"] == "no-store"
+    assert "default-src 'self'" in response.headers["content-security-policy"]
+    assert client.get("/assets/voice-diagnostics.js").status_code == 200

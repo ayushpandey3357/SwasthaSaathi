@@ -83,7 +83,7 @@
     "blocks": [
       [
         "Prescription review",
-        "Image preview, unverified OCR text, editable fields, source-comparison confirmation and clear missing-information warnings."
+        "Image preview, rotate-and-read-again recovery, unverified OCR text, editable fields and source-comparison confirmation. Confirmation is not clinical validation."
       ],
       [
         "Guided conversation",
@@ -129,7 +129,7 @@
       ],
       [
         "Storage and packaging",
-        "SQLite stores only check-in time, demo marker and completion date. No images, medicine names or conversation text are stored in the database. Docker Compose defines one app container and a named data volume."
+        "Local/Docker SQLite stores check-in time, demo marker and completion date, not prescriptions. Vercel mode disables server storage and uses tab sessionStorage. Native OCR requires Tesseract; cloud deployment is not verified."
       ]
     ]
   },
@@ -186,7 +186,7 @@
       ],
       [
         "Deployment boundaries",
-        "This is a single-user/shared-instance prototype with no account isolation. Reminders are check-ins, not dosing schedules or adherence records. Notifications are best-effort only while the page is open and active."
+        "No accounts: local server check-ins are shared; Vercel mode uses tab-only storage. Neither is a patient service. Check-ins are not dosing or adherence records. Notifications are best-effort with the page open and active."
       ]
     ]
   },

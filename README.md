@@ -32,7 +32,8 @@ User confirmation does not make a transcription clinically validated.
 - English, Hindi and Hinglish UI, explanations and narrow read-back questions.
 - Browser microphone input, spoken responses, permission guidance and text fallback.
 - Understanding check states: **understood / partially understood / needs clarification**.
-- Daily check-in create, edit, complete today, undo and delete; persistent SQLite.
+- Daily check-in create, edit, complete today, undo and delete; SQLite locally or
+  explicitly labelled tab-session storage in Vercel mode; duplicate-time protection.
 - Caregiver summary includes assistance state and attempt count, **on this screen only**. No family notification is sent.
 - Large touch controls, keyboard focus, responsive layout and bundled Hindi font.
   Noto Sans Devanagari is redistributed with its license in `web/fonts/OFL.txt`.
@@ -168,33 +169,62 @@ python tests\docker_acceptance.py
 
 ## Hosting compatibility
 
-The verified deployment path is a long-running Python service using the Dockerfile,
-native Tesseract (`eng` + `hin`) and a writable persistent `/data` volume. Importing
-this repository into a serverless platform does not automatically run that Dockerfile
-or provide its OS packages and persistent storage.
+**Recommended full-feature architecture:** a long-running Python service using the
+Dockerfile, native Tesseract (`eng` + `hin`) and a writable persistent `/data`
+volume. Native OCR is tested locally; a Docker build/run is **NOT VERIFIED** in
+this workspace because Docker is unavailable. A serverless import does not run
+this Dockerfile or install its OS packages.
 
-The runtime `requirements.txt` uses flat exact package pins rather than a
-`-c constraints.txt` include: Vercel's requirements parser rejected that include
-with `PYTHON_REQUIREMENTS_PARSE_ERROR` in the reported build. The same tested
-versions remain recorded in `constraints.txt`, and a regression test checks they
-stay synchronized. Redeploy the commit containing this fix to retry the build;
-a successful dependency parse is not proof of runtime compatibility.
+### Vercel: intentionally limited demonstration mode
 
-For a Vercel `FUNCTION_INVOCATION_FAILED` screen, inspect the deployment's **runtime
-function logs** before assigning a cause. A Ready deployment is not proof that the
-application starts or renders. In this app, startup creates a SQLite database under
-`DB_PATH` (by default inside the project), so a read-only application directory is a
-possible startup failure. A temporary database path is not durable reminder storage.
-Native Tesseract and its language data must also be available for real OCR; otherwise
-the app offers manual transcription. The deployment hostname must be explicitly
-included in `ALLOWED_HOSTS`; a rejected host normally produces HTTP 400, not proof
-of the function-crash cause.
+- Existing root `app.py` exports the ASGI `app`; use Vercel's **FastAPI** framework
+  detection with the repository root as Root Directory, not a static-site build
+  or a Node command. No legacy `builds`/catch-all rewrite configuration is needed.
+  `/` renders the application, `/assets/*` serves the bundled JS/CSS/font/samples,
+  and `/api/*` remains on the same origin. Do not serve `web/index.html` directly.
+- `requirements.txt` already has flat exact pins (the earlier constraints-parser
+  fix). `constraints.txt` records matching versions. No package upgrades or
+  removal of pins are part of this improvement. `.vercelignore` excludes local
+  databases, environments, secrets, development tools and evidence.
+- Vercel sets `VERCEL=1`. In that mode startup and health **never open SQLite**;
+  `/api/reminders*` returns 503 for valid requests. The frontend instead validates
+  check-ins in this tab's **sessionStorage**, never sending them to those APIs.
+  Refresh retains them; this is not durable or cross-device storage. Browser
+  session restore/duplicated tabs may copy or restore sessionStorage: do not
+  treat tab closure as secure erasure. Delete check-ins explicitly on shared devices.
+  If storage is blocked/full, a visible warning explains the page-memory fallback.
+- Vercel's exact `VERCEL_URL` and `VERCEL_PROJECT_PRODUCTION_URL` hostnames are
+  accepted when provided. Add the actual public alias/custom domain to
+  `ALLOWED_HOSTS` (hostnames only). A rejected Host gives HTTP 400, not evidence of
+  an import crash. Keep secrets only in server environment variables.
+- **Native Tesseract/language packs are not supplied by Python requirements.**
+  Unless separately provisioned, expect OCR to return its unavailable state;
+  manual source transcription and the explicitly fictional demo remain usable.
+  Do not describe this as full real-prescription OCR on Vercel. The platform may
+  enforce a request-body limit below the app's 8 MiB limit; use small images.
+- `LLM_API_KEY` may be empty. Optional provider outages fall back to deterministic
+  source-based text. Health does not certify OCR, speech, provider or storage durability.
 
-For the existing architecture, prefer a container-capable host with persistent disk.
-Configure HTTPS and the exact allowed hostname, then test the homepage, `/healthz`,
-real OCR and reminder persistence on that deployed instance. Vercel operation is
-**not verified** by this project. Do not expose this shared, unauthenticated prototype
-as a patient service; use fictional data for any public demonstration.
+Local reproduction, **not** a Vercel cloud build/deploy:
+
+```sh
+VERCEL=1 DB_PATH=/proc/must-not-write/checkins.sqlite3 .venv/bin/python -m uvicorn app:app --host 0.0.0.0 --port 8001
+# With normal server on 8000 and this one on 8001:
+.venv/bin/python tests/improvements.py
+```
+
+Actual Vercel build, bundle and deployed URL for this revision are
+**NOT VERIFIED**. After approval to publish/deploy, inspect build and runtime logs;
+verify `/`, `/healthz`, `/assets/app.js`, `/assets/reminders.js`, font and samples
+return successfully, manually transcribe a fictional source through Teach-Back,
+and check tab storage/reload/blocked-storage behavior. A Ready status or successful
+dependency parse alone is not acceptance. See
+[the improvement report](docs/project-improvement-report.md) for the exact evidence.
+
+For public use beyond a fictional demo, use an authenticated, isolated backend
+with persistent database and native OCR worker; do not use shared SQLite or
+an ephemeral `/tmp` database as patient storage. HTTPS, abuse protection and
+clinical/privacy review are still required.
 
 ## Troubleshooting
 
@@ -221,7 +251,8 @@ an optional `.env`; for local Uvicorn, set shell environment variables explicitl
 
 | Variable | Default / purpose |
 | --- | --- |
-| `DB_PATH` | Local `.data/reminders.sqlite3`; container `/data/reminders.sqlite3`. |
+| `DB_PATH` | Local `.data/reminders.sqlite3`; container `/data/reminders.sqlite3`; unused with `VERCEL=1`. |
+| `VERCEL` | Platform-provided `1` enables no-DB/tab-session mode. Leave unset locally/Docker for SQLite. |
 | `LLM_API_KEY` | Empty. Optional server-side credential; never sent to the frontend. |
 | `LLM_BASE_URL` | `https://api.openai.com/v1`; server-configured HTTPS endpoint. |
 | `LLM_MODEL` | `gpt-4o-mini`; optional introduction selector. |
@@ -248,29 +279,64 @@ JavaScript. Outside India, use the local emergency number. **Do not make test
 calls to emergency services.** Automated tests intercept link activations and
 never contact 112; actual phone calls and dispatch are not verified.
 
-## Hindi playback and voice selection
+## Hindi/Hinglish speech and voice selection
 
-The **Playback voice** selector lists only browser/device voices matching the
-playback language. Select a voice and use **Test voice** to listen before using
-Read aloud. Hindi and Hinglish playback uses Hindi-script text; Hinglish display
-text stays in Roman script. Confirmed medicine names and unsupported source text
-are preserved literally, not automatically transliterated or guessed.
+Playback uses the browser/device **Web Speech API**, not a server audio-file API.
+A browser exposing `speechSynthesis` may still have **zero installed voices**.
+Hindi output requires an enumerated Hindi voice; English names/technical phrases
+require an English voice too. Missing voices produce an explicit error and text
+fallback, never a fake successful or silent English substitution for Hindi.
 
-The app listens for the browser's delayed voice list and remembers your choice
-separately for Hindi and English. If no matching voice is available, it shows a
-warning rather than silently using an English default voice for Hindi. Enable or
-install a Hindi speech voice in the device's speech settings, or try another
-browser, then reload. The dropdown cannot install voices or make an existing
-synthetic voice sound natural. Pronunciation depends on the chosen voice and must
-be checked on the actual device. Text input and on-screen replies remain usable.
-No paid speech service, recorded narrator or new API key is required.
+Select the **Playback voice** and (in Hindi/Hinglish) the **English voice for
+names and technical terms**. Choices are remembered separately by language.
+**Test voice** in Hinglish exercises both. Hindi uses Devanagari; Hinglish keeps
+its original mixed wording, respelling the app's authored Roman Hindi for Hindi
+pronunciation and routing English phrases to an English voice. Medicine names,
+quoted unknown source text, numbers and units are not guessed or transliterated.
+Historical Read aloud buttons retain their original language/text.
+
+Voice loading is event-driven with a bounded six-second wait and a new attempt
+on every manual retry; lists arriving later update without refresh. Playback
+cancels on language/voice change, Stop, microphone start and page exit. It resumes
+a paused synthesizer and reports engine errors/start/end timeouts. If autoplay
+is blocked, tap **Read aloud** or **Test voice** and check site sound permissions.
+Install/enable Hindi and English speech voices in OS settings or use a supported
+browser if the lists remain empty. Browser speech may depend on vendor services.
+
+**Audio quality and audible Hindi are NOT VERIFIED in this workspace:** unmocked
+Chromium reports zero voices, so no sound was produced. Automated adapters only
+verify routing/lifecycle, not audio. Phrase-level code switching can still sound
+like two speakers; Web Speech cannot guarantee seamless bilingual neural prosody
+or correct brand-name pronunciation. No paid API, recorded narrator, fake sample
+or additional runtime dependency was introduced. See the root causes, exact tests
+and device-listening checklist in
+[the voice-language quality report](docs/voice-language-quality-report.md).
+
+### Development-only Voice Diagnostics
+
+Set server environment `VOICE_DIAGNOSTICS=1` and restart to enable the opt-in
+panel near the bottom of the page. It is off by default; URL query parameters
+cannot enable it. It shows browser/OS, available voices and codes, resolved
+Hindi/English/Hinglish selections, requested/current speech language, playback
+status and the last error. Three separate test buttons use the **existing real
+browser synthesis**, not recorded/mocked audio; they do not change app/STT mode.
+
+The panel can export metadata and an explicitly self-reported listening record;
+it does not automatically record/upload audio or export prescription/conversation
+text. Native start/end events are **not** proof of audibility. Real Windows Chrome
+listening remains **NOT VERIFIED** here. See
+[Windows Chrome validation and diagnostics setup](docs/voice-diagnostics-windows-validation.md)
+for the PowerShell commands, fixed mixed-language sample, recovery and evidence
+checklist. Turn the setting off after development; never use patient data.
 
 ## Try the complete demo
 
 1. Select a language. Enable spoken replies if your browser has a working voice.
 2. Download an English or Hindi **fictional OCR sample** from the app and upload it, or select
    **Try demo prescription** to bypass OCR honestly.
-3. Compare every field with the sample. Correct any error via **Edit**. For an
+3. A photo can be rotated left/right and read again; this clears its prior
+   confirmation. Reading/finished/failure states show actual request state, not
+   simulated accuracy percentages. Compare every field with the sample. Correct any error via **Edit**. For an
    upload/manual entry, tick the source-comparison checkbox before confirming.
    Editing any field clears that checkbox. Missing details must not be guessed.
 4. Hear the explanation. Say or type **“after breakfast”** to see a partial match,
@@ -293,7 +359,7 @@ its documentation assets. Frontend and API share one origin; CORS is not enabled
 | Method / path | Purpose |
 | --- | --- |
 | `GET /` | Actual application screen. |
-| `GET /healthz` | Database-backed health. |
+| `GET /healthz` | Database-backed locally; app health only in no-DB Vercel mode. |
 | `GET /api/status` | Whether the optional key is configured, never its value. |
 | `GET /api/demo` | Fictional single-medicine fields. |
 | `POST /api/ocr` | Raw JPEG/PNG/WebP bytes, matching Content-Type. Returns `raw`, `fields`, `flags`, `outcome`; never medically verified. |
@@ -308,7 +374,9 @@ its documentation assets. Frontend and API share one origin; CORS is not enabled
 to 180 characters). Language: `en`, `hi`, `mix`. Unknown fields and invalid input
 are rejected. Missing optional prescription details stay empty. Completion dates
 are browser-local calendar dates; editing a time resets completion unless a new
-completion date is explicitly supplied. Check-ins repeat daily until deleted.
+completion date is explicitly supplied. Check-ins repeat daily until deleted. Duplicate same-time/same-demo creates or edits
+return 409 without changing existing data. In Vercel mode these reminder APIs are
+disabled (503); the browser uses the tab-session adapter described above.
 
 ## Tests
 
@@ -317,7 +385,7 @@ a separate terminal:
 
 ```sh
 .venv/bin/python -m pip install -r requirements-dev.txt
-.venv/bin/python -m pytest tests/test_backend.py tests/test_teachback.py -q
+.venv/bin/python -m pytest -q
 .venv/bin/python tests/smoke.py
 .venv/bin/python tests/full_api_test.py
 .venv/bin/python -m playwright install chromium
@@ -325,7 +393,16 @@ a separate terminal:
 .venv/bin/python tests/journey.py
 .venv/bin/python tests/recheck.py
 .venv/bin/python tests/voices.py
+.venv/bin/python tests/voice_pipeline.py
+# Optional Node 22+ dependency-free speech planner/controller unit tests:
+node --experimental-default-type=module --test tests/speech.test.mjs tests/voice_diagnostics.test.mjs
+# Default server on 8000 + VOICE_DIAGNOSTICS=1 server on 8002:
+.venv/bin/python tests/voice_diagnostics.py
+# Real native voice inventory/event probe (does NOT certify audible sound):
+.venv/bin/python tests/voice_device_probe.py
 .venv/bin/python tests/emergency.py
+# Also start local VERCEL=1 mode on 8001 for new acceptance checks:
+.venv/bin/python tests/improvements.py
 .venv/bin/python -m pip_audit -r requirements.txt --progress-spinner off
 ```
 
@@ -346,8 +423,11 @@ PowerShell equivalents (not executed in this Linux workspace):
 installed Chromium binary in restricted environments. `REQUIRE_OCR=1` makes
 smoke tests fail if native OCR is unavailable. The Docker acceptance test sets it.
 Backend tests use temporary databases. Live tests delete only their own reminders.
+`pytest.ini` collects `test_*.py` only: live scripts are executed explicitly, so
+`full_api_test.py` cannot make network requests or exit during pytest collection.
 The browser stores only language/voice preferences and alert deduplication markers,
-not prescription contents, in localStorage.
+not prescription contents, in localStorage. In Vercel mode sessionStorage additionally
+holds check-in ID/time/demo/completion date only, never prescription content.
 
 Browser tests explicitly distinguish actual API interactions from simulated
 speech/OCR adapter cases. Neither proves real audio, OS notifications or accent
@@ -385,11 +465,14 @@ Regenerate the pitch after editing `docs/pitch-content.json`:
 - Notifications are best-effort **while the page is open and active**, not
   background push or a reliable alarm. Use a separate dependable alarm if needed.
   Demo alerts say not to take any medicine for the alert.
-- Only check-in time, demo flag and completion date are written to SQLite. Uploaded
+- Only check-in time, demo flag and completion date (plus record ID) are written
+  to SQLite locally, or to this tab's sessionStorage in Vercel mode. Uploaded
   images, OCR text and conversation are processed transiently, not saved by the
   app. Session reset reloads the page; it is not a secure-erasure guarantee.
 - No accounts, user isolation, real family messaging or access-control system.
-  All visitors to a shared instance can see/change its check-ins. Use fictional
+  In server-SQLite mode, all visitors to a shared instance can see/change its
+  check-ins. Vercel mode disables that API and uses browser tab storage; that is
+  not an authenticated user account or a secure patient-data system. Use fictional
   data and do not publicly deploy this as a patient service.
 - Requests use same-origin checks for browser mutations, strict field validation,
   bounded JSON/image sizes, bounded concurrent OCR work, fixed OCR timeout,
@@ -405,6 +488,7 @@ Regenerate the pitch after editing `docs/pitch-content.json`:
 
 ## Submission assets and status
 
+- [Current product improvement report and test results](docs/project-improvement-report.md)
 - [Initial audit](docs/initial-audit.md)
 - [Current QA verification / compliance / judge evaluation](docs/qa-report.md)
 - [Three-minute recording plan](docs/demo-recording-plan.md)
