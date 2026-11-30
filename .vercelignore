@@ -1,0 +1,17 @@
+# Keep local state, secrets, tools and evidence out of deployment uploads.
+.git/
+.venv/
+.cache/
+.data/
+.pytest_cache/
+**/__pycache__/
+**/*.pyc
+**/*.sqlite3*
+.env
+.env.*
+node_modules/
+tests/
+docs/
+scratch/
+tools/
+create-swastha-saathi.sh

@@ -24,6 +24,16 @@ unlisted YouTube video; verify the final runtime is at most 3:00.
    honestly demonstrate a fallback, but it is not equivalent proof of live voice
    or successful OCR. Do not edit in a fake successful response.
 
+### Hosting disclosure
+
+Record the native-OCR journey on the local/container setup after its preflight
+passes. The Vercel demo mode does not provision Tesseract: demonstrate manual
+transcription or the labelled fictional demo if OCR is unavailable, and disclose
+that limitation. Its check-ins use tab-session storage, not persistent server
+SQLite or a patient account. Use Rotate and read again only when the actual
+image needs it; always recheck the source afterward. No cloud deployment or
+physical-device result is established by this script.
+
 ## Timed script and actions
 
 | Time | Screen action | Suggested words |

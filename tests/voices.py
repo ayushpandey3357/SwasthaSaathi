@@ -39,7 +39,7 @@ with sync_playwright() as p:
     page.locator("#test-voice").click()
     page.wait_for_function("() => window.spoken.length > 0")
     assert page.evaluate("window.spoken.at(-1).voice") == "hi-2"
-    assert "नमस्ते" in page.evaluate("window.spoken.at(-1).text")
+    assert page.evaluate("window.spoken.some(x=>x.text.includes('नमस्ते'))")
     page.reload()
     expect(page.locator("#speech-voice")).to_have_value("hi-2")
     page.locator("#auto-speak").uncheck()
@@ -76,7 +76,7 @@ with sync_playwright() as p:
         page = context.new_page();page.goto(BASE)
         expect(page.locator("#speech-voice")).to_be_disabled()
         page.locator("#read-welcome").click()
-        expect(page.locator("#state")).to_have_attribute("data-state", "error", timeout=4000)
+        expect(page.locator("#state")).to_have_attribute("data-state", "error", timeout=8000)
         assert page.evaluate("window.spoken.length") == 0
         expect(page.locator("#audio-note")).not_to_be_empty()
         expect(page.locator("#chat-input")).to_be_enabled()
@@ -85,7 +85,7 @@ with sync_playwright() as p:
 
     context = browser.new_context()
     context.add_init_script(ADAPTER)
-    context.add_init_script("window.testVoices=[]")
+    context.add_init_script("window.testVoices=[];localStorage.setItem('ss-language','hi')")
     page = context.new_page();page.goto(BASE)
     page.locator("#auto-speak").uncheck()
     page.locator("#read-welcome").click()

@@ -17,7 +17,7 @@ from urllib.request import HTTPRedirectHandler, Request as UpstreamRequest, buil
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -26,6 +26,8 @@ from starlette.concurrency import run_in_threadpool
 from engine import DEMO, FIELDS, Language, Prescription, explain, reply, target
 
 ROOT = Path(__file__).resolve().parent
+SERVERLESS = os.getenv("VERCEL") == "1"
+VOICE_DIAGNOSTICS = os.getenv("VOICE_DIAGNOSTICS") == "1"
 DB_PATH = Path(os.getenv("DB_PATH") or ROOT / ".data" / "reminders.sqlite3")
 LLM_KEY = os.getenv("LLM_API_KEY", "").strip()
 LLM_BASE = os.getenv("LLM_BASE_URL", "").strip() or "https://api.openai.com/v1"
@@ -59,6 +61,10 @@ def database():
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    # Vercel has no persistent local disk. Browser-tab check-ins need no database.
+    if SERVERLESS:
+        yield
+        return
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     with database() as db:
         db.execute("""
@@ -78,6 +84,10 @@ app = FastAPI(title="Swastha Saathi", lifespan=lifespan)
 # Accept Arena's HTTPS preview without disabling Host validation globally.
 # Additional deployment hosts can be supplied as a comma-separated list.
 ALLOWED_HOSTS = ["localhost", "127.0.0.1", "*.e2b.app"]
+for variable in ("VERCEL_URL", "VERCEL_PROJECT_PRODUCTION_URL"):
+    host = os.getenv(variable, "").strip()
+    if SERVERLESS and re.fullmatch(r"[a-zA-Z0-9.-]+", host):
+        ALLOWED_HOSTS.append(host)
 ALLOWED_HOSTS.extend(
     host.strip() for host in os.getenv("ALLOWED_HOSTS", "").split(",") if host.strip()
 )
@@ -120,7 +130,7 @@ async def protect_requests(request: Request, call_next):
                 request._body = bytes(data)
     if response is None:
         response = await call_next(request)
-    if request.url.path.startswith("/api/"):
+    if request.url.path.startswith("/api/") or request.url.path == "/":
         response.headers["Cache-Control"] = "no-store"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
@@ -181,11 +191,18 @@ class ReminderUpdate(BaseModel):
 
 @app.get("/", include_in_schema=False)
 def index():
-    return FileResponse(ROOT / "web" / "index.html")
+    html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
+    html = html.replace('data-reminder-storage="server"',
+        'data-reminder-storage="session"' if SERVERLESS else 'data-reminder-storage="server"')
+    html = html.replace('data-voice-diagnostics="off"',
+        'data-voice-diagnostics="on"' if VOICE_DIAGNOSTICS else 'data-voice-diagnostics="off"')
+    return HTMLResponse(html)
 
 
 @app.get("/healthz")
 def health():
+    if SERVERLESS:
+        return {"status": "ok"}
     with database() as db:
         db.execute("SELECT 1 FROM reminders LIMIT 1").fetchone()
     return {"status": "ok"}
@@ -377,6 +394,11 @@ async def read_image(request: Request):
     return await run_in_threadpool(run_ocr, bytes(data))
 
 
+def require_server_reminders():
+    if SERVERLESS:
+        raise HTTPException(503, "This deployment uses browser-tab check-ins, not server storage")
+
+
 def reminder_row(row):
     return {"id": row["id"], "time": row["local_time"], "demo": bool(row["demo"]),
             "completed_on": row["completed_on"]}
@@ -384,6 +406,7 @@ def reminder_row(row):
 
 @app.get("/api/reminders")
 def list_reminders():
+    require_server_reminders()
     with database() as db:
         rows = db.execute("SELECT id, local_time, demo, completed_on FROM reminders ORDER BY local_time, id").fetchall()
     return [reminder_row(row) for row in rows]
@@ -391,7 +414,13 @@ def list_reminders():
 
 @app.post("/api/reminders", status_code=201)
 def save_reminder(body: ReminderRequest):
+    require_server_reminders()
     with database() as db:
+        # Serialize check+insert so two simultaneous requests cannot bypass it.
+        db.execute("BEGIN IMMEDIATE")
+        if db.execute("SELECT 1 FROM reminders WHERE local_time = ? AND demo = ?",
+                      (body.time, int(body.demo))).fetchone():
+            raise HTTPException(409, "A check-in at this time already exists")
         row = db.execute(
             "INSERT INTO reminders (local_time, demo) VALUES (?, ?)",
             (body.time, int(body.demo)),
@@ -401,6 +430,7 @@ def save_reminder(body: ReminderRequest):
 
 @app.delete("/api/reminders/{reminder_id}", status_code=204)
 def delete_reminder(reminder_id: int):
+    require_server_reminders()
     with database() as db:
         result = db.execute("DELETE FROM reminders WHERE id = ?", (reminder_id,))
         if not result.rowcount:
@@ -410,11 +440,17 @@ def delete_reminder(reminder_id: int):
 
 @app.patch("/api/reminders/{reminder_id}")
 def update_reminder(reminder_id: int, body: ReminderUpdate):
+    require_server_reminders()
     with database() as db:
+        db.execute("BEGIN IMMEDIATE")
         current = db.execute("SELECT * FROM reminders WHERE id = ?", (reminder_id,)).fetchone()
         if current is None:
             raise HTTPException(404, "Reminder not found")
         new_time = body.time if body.time is not None else current["local_time"]
+        if body.time is not None and db.execute(
+            "SELECT 1 FROM reminders WHERE local_time = ? AND demo = ? AND id != ?",
+            (new_time, current["demo"], reminder_id)).fetchone():
+            raise HTTPException(409, "A check-in at this time already exists")
         completion = current["completed_on"] if body.time is None else None
         if "completed_on" in body.model_fields_set:
             completion = body.completed_on.isoformat() if body.completed_on else None

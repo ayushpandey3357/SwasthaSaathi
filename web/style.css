@@ -112,3 +112,28 @@ body { padding-bottom: .5rem; }
 .voice-settings { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-block: .65rem; }
 .voice-settings label { font-weight: 650; }
 .voice-settings select { font: inherit; min-height: 2.75rem; min-width: 0; max-width: 100%; flex: 1 1 12rem; padding: .4rem; border: 1px solid #52736d; border-radius: .55rem; background: white; color: var(--ink); }
+
+.emergency { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; border: 2px solid var(--error); margin-bottom: 1rem; }
+.emergency > div { flex: 1 1 28rem; min-width: 0; }
+.emergency p { margin-bottom: .4rem; overflow-wrap: anywhere; }
+.emergency-call { display: inline-flex; align-items: center; justify-content: center; min-height: 3rem; padding: .75rem 1rem; border-radius: .6rem; background: var(--error); color: #fff; font-weight: 750; text-align: center; overflow-wrap: anywhere; max-width: 100%; }
+.emergency-call:hover { color: #fff; background: #682110; }
+
+/* Source provenance is separate from medical validity and conversation results. */
+.source-status { border: 1px solid #875611; border-left-width: 4px; background: #fff4df; color: #593908; border-radius: .55rem; padding: .7rem .8rem; font-weight: 650; margin-block: .8rem; }
+.source-status[data-state="confirmed"] { border-color: var(--green); color: var(--green); background: var(--wash); }
+#upload-progress[aria-busy="true"] { border-left: 4px solid var(--green); }
+#reminder-scope { border-left: 4px solid #52736d; margin-block: .8rem; }
+#confirmed-values { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: .35rem .8rem; padding: .8rem; border-radius: .6rem; background: #f2f7f6; }
+#confirmed-values dt, #confirmed-values dd { margin: 0; }
+#confirmed-values dt { color: var(--muted); }
+#review { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: 1rem; }
+.field { padding: .6rem; border: 1px solid var(--line); border-radius: .6rem; background: #fbfdfc; }
+@media (max-width: 25rem) { #confirmed-values { grid-template-columns: 1fr; } #confirmed-values dd { margin-bottom: .4rem; } }
+
+/* Opt-in developer panel; absent from the DOM when the server setting is off. */
+.voice-diagnostics { margin-block: 1rem; }
+.voice-diagnostics summary { font-weight: 700; min-height: 2.75rem; }
+.voice-diagnostics p, .voice-diagnostics li, .voice-diagnostics dd { overflow-wrap: anywhere; }
+.voice-diagnostics label, .voice-diagnostics select, .voice-diagnostics textarea { display: block; width: 100%; margin-block: .5rem; }
+.voice-diagnostics select, .voice-diagnostics textarea { font: inherit; min-height: 2.75rem; color: var(--ink); background: white; border: 1px solid #52736d; border-radius: .5rem; padding: .45rem; max-width: 100%; }
