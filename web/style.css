@@ -108,3 +108,7 @@ body { padding-bottom: .5rem; }
 #coverage-list dd { margin: 0; }
 #coverage-list [data-result="matched"] { color: #236538; }
 #coverage-list [data-result="conflict"] { color: var(--error); }
+
+.voice-settings { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-block: .65rem; }
+.voice-settings label { font-weight: 650; }
+.voice-settings select { font: inherit; min-height: 2.75rem; min-width: 0; max-width: 100%; flex: 1 1 12rem; padding: .4rem; border: 1px solid #52736d; border-radius: .55rem; background: white; color: var(--ink); }

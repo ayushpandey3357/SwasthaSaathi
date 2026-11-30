@@ -159,5 +159,11 @@ export const copy = {
   noAssistance: ["No assistance requested in this session.", "इस सत्र में मदद नहीं माँगी गई है।", "Is session mein madad nahi maangi gayi hai."],
   statusLoading: ["Checking AI configuration…", "AI सेवा की स्थिति जाँची जा रही है…", "AI service ki sthiti jaanchi ja rahi hai…"],
   statusTimeout: ["Configuration check timed out. You can still try the keyless workflow. Retry the service check.", "सेवा की स्थिति जाँचने का समय खत्म हुआ। बिना कुंजी वाला काम आज़माएँ। स्थिति फिर जाँचें।", "Service check ka samay khatam hua. Keyless workflow try karein. Sthiti phir janchein."],
+  voiceChoice: ["Playback voice", "पढ़कर सुनाने वाली आवाज़", "Padhkar sunane wali awaaz"],
+  testVoice: ["Test voice", "आवाज़ आज़माएँ", "Awaaz aazmayein"],
+  voiceAvailable: ["Choose a voice and test it. Hindi and Hinglish playback uses Hindi-script text. Voice quality depends on your browser/device.", "आवाज़ चुनें और आज़माएँ। हिन्दी और हिंग्लिश को हिन्दी लिपि में पढ़ा जाएगा। आवाज़ की गुणवत्ता ब्राउज़र और डिवाइस पर निर्भर है।", "Awaaz chunein aur test karein. Hindi aur Hinglish ko Hindi lipi mein padha jayega. Quality browser aur device par nirbhar hai."],
+  voiceMissing: ["No matching voice is available. For Hindi, install/enable a Hindi speech voice in your device settings or try another browser, then reload. You can still read and type here.", "इस भाषा की आवाज़ उपलब्ध नहीं है। डिवाइस की सेटिंग में हिन्दी की आवाज़ जोड़ें या चालू करें, या दूसरा ब्राउज़र आज़माएँ, फिर पेज खोलें। आप यहाँ पढ़ और लिख सकते हैं।", "Is bhasha ki awaaz available nahi hai. Device settings mein Hindi speech voice install/enable karein ya doosra browser try karke reload karein. Yahaan padh aur type kar sakte hain."],
+  voiceWaiting: ["Waiting for the browser's voice list…", "ब्राउज़र की आवाज़ों की सूची का इंतज़ार है…", "Browser ki awaazon ki list ka intezaar hai…"],
+  voiceSample: ["Hello. Please check that this voice is clear and comfortable to understand.", "नमस्ते। कृपया सुनकर देखें कि यह आवाज़ साफ़ है और आपको आसानी से समझ आती है।", "नमस्ते। कृपया सुनकर देखें कि यह आवाज़ साफ़ है और आपको आसानी से समझ आती है।"],
   retryStatus: ["Retry service check", "सेवा की स्थिति फिर जाँचें", "Service ki sthiti phir janchein"],
 };
