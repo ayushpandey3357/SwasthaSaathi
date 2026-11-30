@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="hi-Latn">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#07574f">
+  <title>Swastha Saathi · Prescription companion</title>
+  <link rel="stylesheet" href="/assets/style.css">
+  <script type="module" src="/assets/app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to main content</a>
+  <header class="mast wrap">
+    <span class="mark" aria-hidden="true">+</span>
+    <div><h1>Swastha Saathi</h1><p data-copy="tagline">Prescription companion</p></div>
+    <span class="prototype">HACKATHON PROTOTYPE</span>
+  </header>
+  <main class="wrap" id="main">
+    <noscript>This prototype needs JavaScript. Enable it to use the prescription companion.</noscript>
+    <section class="hero card" aria-labelledby="welcome-title">
+      <div>
+        <h2 id="welcome-title" data-copy="hello">Namaste!</h2>
+        <p id="welcome" data-copy="welcome">Namaste! Main Swastha Saathi hoon. Main aapke doctor ki instructions ko aasaan bhasha mein samajhne mein madad kar sakta hoon.</p>
+        <div class="buttons" role="group" aria-label="Language / भाषा">
+          <button type="button" data-lock data-lang="hi" lang="hi">हिन्दी</button>
+          <button type="button" data-lock data-lang="en" lang="en">English</button>
+          <button type="button" data-lock data-lang="mix" lang="hi-Latn" aria-pressed="true">Hinglish</button>
+        </div>
+      </div>
+      <div class="voice">
+        <div class="voice-head">
+          <h3 data-copy="voice">Voice</h3>
+          <span id="state" class="state" data-state="ready" role="status">Ready</span>
+        </div>
+        <div class="buttons">
+          <button class="primary mic" type="button" id="mic" disabled>
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v4m-4 0h8"/></svg>
+            <span id="mic-label">Speak</span>
+          </button>
+          <button type="button" id="read-welcome" data-audio data-copy="readWelcome">Read welcome</button>
+          <button type="button" id="stop-audio" data-copy="stopAudio">Stop audio</button>
+        </div>
+        <label class="check"><input id="auto-speak" type="checkbox" checked> <span data-copy="autoSpeak">Speak replies</span></label>
+        <p class="muted" id="voice-note"></p>
+        <p class="muted" id="audio-note"></p>
+        <p class="partial" id="partial"></p>
+      </div>
+    </section>
+
+    <p id="ai-status" class="band" role="status">Checking AI configuration…</p>
+    <div class="grid">
+      <section class="card" aria-labelledby="rx-head">
+        <p class="step" data-copy="step1">Step 1</p>
+        <h2 id="rx-head" data-copy="rx">Your prescription</h2>
+        <p data-copy="demoHint">Start with the fictional demo. No personal information is needed.</p>
+        <div class="buttons">
+          <button class="primary" id="demo" type="button" data-lock>Try Demo Prescription</button>
+          <button id="upload" type="button" data-lock data-copy="upload">Upload image</button>
+          <button id="manual" type="button" data-lock data-copy="manual">Enter manually</button>
+          <input id="image" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+        </div>
+        <p class="muted" data-copy="imageHint">One medicine at a time. JPEG, PNG, or WebP, up to 8 MiB.</p>
+        <p class="demo-banner" id="demo-banner" hidden>DEMO — NOT FOR MEDICAL TREATMENT</p>
+        <img id="preview" class="preview" alt="Uploaded prescription preview" hidden>
+        <pre class="paper" id="demo-paper" hidden></pre>
+        <p id="rx-note" class="band" role="status" hidden></p>
+        <details id="raw-box" hidden>
+          <summary data-copy="raw">Unverified OCR text</summary><pre id="raw"></pre>
+        </details>
+
+        <form id="review" aria-labelledby="review-head" hidden>
+          <h3 id="review-head" data-copy="review">Have I read this correctly?</h3>
+          <p id="review-help" data-copy="reviewHelp">Check every line. Edit only from the written prescription. Leave unknown details blank.</p>
+          <fieldset id="fields" data-lock aria-describedby="review-help"></fieldset>
+          <label class="check" id="source-check-box" hidden><input id="source-check" type="checkbox" data-lock> <span data-copy="sourceCheck">I compared the filled fields with the original prescription.</span></label>
+          <div class="buttons">
+            <button id="confirm" class="primary" type="submit" data-lock data-copy="confirm">Confirm</button>
+            <button id="edit" type="button" data-lock data-copy="edit">Edit</button>
+            <button id="upload-again" type="button" data-lock data-copy="uploadAgain">Upload again</button>
+          </div>
+        </form>
+        <div id="confirmed" hidden>
+          <h3 data-copy="confirmed">Confirmed details</h3>
+          <dl id="confirmed-values"></dl>
+          <button id="edit-confirmed" type="button" data-lock data-copy="edit">Edit</button>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="chat-head">
+        <p class="step" data-copy="step2">Step 2</p>
+        <h2 id="chat-head" data-copy="chat">Talk it through</h2>
+        <p data-copy="chatHint">Speak or type. You can also ask “repeat”, “how often”, or “how long”.</p>
+        <div id="log" class="log" role="log" aria-live="polite" aria-labelledby="chat-head" tabindex="0"></div>
+        <form id="chat-form" class="chat-form">
+          <label for="chat-input" class="sr-only" data-copy="type">Type your answer or question</label>
+          <input type="text" id="chat-input" maxlength="500" autocomplete="off" data-lock required>
+          <button class="primary" type="submit" data-lock data-copy="send">Send</button>
+        </form>
+      </section>
+    </div>
+
+    <section class="card reminders" aria-labelledby="reminder-head">
+      <p class="step" data-copy="step3">Step 3</p>
+      <h2 id="reminder-head" data-copy="reminders">Reminders</h2>
+      <p data-copy="reminderHint">These are daily check-ins at times you choose, not a dose schedule. Delete them when no longer needed.</p>
+      <button class="primary" id="make-reminder" type="button" data-lock data-copy="make" hidden>Set a reminder</button>
+      <form id="reminder-form" hidden>
+        <label for="time" data-copy="time">Choose a local time</label>
+        <div class="buttons">
+          <input id="time" type="time" required data-lock>
+          <button type="submit" data-lock data-copy="reviewTime">Review time</button>
+        </div>
+      </form>
+      <div id="reminder-review" class="band" hidden>
+        <p id="pending-reminder"></p>
+        <div class="buttons">
+          <button id="save-reminder" class="primary" type="button" data-lock data-copy="save">Confirm and save</button>
+          <button id="change-time" type="button" data-lock data-copy="edit">Edit</button>
+          <button id="cancel-reminder" type="button" data-lock data-copy="cancel">Cancel</button>
+        </div>
+      </div>
+      <p id="reminder-status" role="status"></p>
+      <h3 data-copy="saved">Saved reminders</h3>
+      <ul id="reminder-list"></ul>
+      <div class="band">
+        <p id="notification-status" role="status"></p>
+        <button id="enable-notifications" type="button" data-copy="enableAlerts">Enable browser alerts</button>
+      </div>
+    </section>
+    <footer class="band" data-copy="disclaimer">This prototype reads back existing instructions. It does not diagnose, prescribe, or replace a clinician.</footer>
+  </main>
+</body>
+</html>
