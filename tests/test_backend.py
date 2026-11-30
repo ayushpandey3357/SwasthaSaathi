@@ -286,3 +286,34 @@ def test_real_common_upload_formats(client, image_format, media):
     assert response.status_code == 200
     data = response.json()
     assert data["outcome"] == "candidates" and data["fields"]["medicine"] == "Demo Tablet A"
+
+
+@pytest.mark.parametrize("lang", ["en", "hi", "mix"])
+def test_explanation_speech_uses_hindi_script_for_hinglish(client, lang):
+    result = client.post("/api/explain", json={"rx": RX, "confirmed": True, "lang": lang}).json()
+    spoken_language = "hi" if lang == "mix" else lang
+    assert result["text"] == explain(DEMO, lang)
+    assert result["speech_text"] == explain(DEMO, spoken_language)
+    if lang == "mix":
+        assert "नाश्ते के बाद" in result["speech_text"]
+        assert "Nashte ke baad" in result["text"]
+
+
+@pytest.mark.parametrize("text", ["1 tablet twice daily after breakfast and dinner for 5 days",
+    "after breakfast", "before breakfast", "how long", "can I stop treatment"])
+def test_hinglish_speech_preserves_source_and_verdict(client, text):
+    result = client.post("/api/reply", json={"rx": RX, "confirmed": True,
+        "lang": "mix", "phase": "teach", "text": text}).json()
+    expected = reply(DEMO, "mix", text, "teach", 0)
+    assert result["text"] == expected["text"]
+    assert result["verdict"] == expected["verdict"]
+    assert result["speech_text"] == reply(DEMO, "hi", text, "teach", 0)["text"]
+
+
+def test_speech_does_not_translate_or_guess_unknown_source(client):
+    rx = {**RX, "medicine": "Fictional Name Q", "timing": "UNREADABLE", "duration": ""}
+    result = client.post("/api/explain", json={"rx": rx, "confirmed": True, "lang": "mix"}).json()
+    assert "Fictional Name Q" in result["speech_text"]
+    assert "“UNREADABLE”" in result["speech_text"]
+    assert "दर्ज नहीं है" in result["speech_text"]
+    assert "नाश्ते के बाद" not in result["speech_text"]

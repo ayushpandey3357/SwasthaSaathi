@@ -166,8 +166,9 @@ with sync_playwright() as p:
         abort() { this.onend?.(); }
       }
       Object.defineProperty(window,'SpeechRecognition',{value:Recognition,configurable:true});
+      Object.defineProperty(window,'SpeechSynthesisUtterance',{value:class {constructor(text){this.text=text}},configurable:true});
       Object.defineProperty(window,'speechSynthesis',{value:{
-        getVoices:()=>[], cancel:()=>{},
+        getVoices:()=>[{name:"Test Hindi",lang:"hi-IN",voiceURI:"test-hi"},{name:"Test English",lang:"en-IN",voiceURI:"test-en"}], cancel:()=>{},
         speak:u=>{ window.spoken.push({text:u.text,lang:u.lang}); setTimeout(()=>{u.onstart?.();u.onend?.();},10); }
       },configurable:true});
     """)

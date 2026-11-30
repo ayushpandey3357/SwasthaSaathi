@@ -42,6 +42,12 @@
         </div>
         <label class="check"><input id="auto-speak" type="checkbox" checked> <span data-copy="autoSpeak">Speak replies</span></label>
         <p class="muted" id="voice-note"></p>
+        <div class="voice-settings">
+          <label for="speech-voice" data-copy="voiceChoice">Playback voice</label>
+          <select id="speech-voice" aria-describedby="voice-choice-note"></select>
+          <button type="button" id="test-voice" data-audio data-copy="testVoice">Test voice</button>
+        </div>
+        <p class="muted" id="voice-choice-note" role="status"></p>
         <p class="muted" id="audio-note"></p>
         <p class="partial" id="partial"></p>
       </div>

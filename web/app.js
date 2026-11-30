@@ -28,6 +28,43 @@ const t = (key) => copy[key][languages[lang]];
 const label = (key) => labels[key][languages[lang]];
 const speechLang = () => lang === "en" ? "en-IN" : "hi-IN";
 
+const chosenVoices = {};
+try {
+  const saved = JSON.parse(localStorage.getItem("ss-voices") || "{}");
+  for (const key of ["hi", "en"]) if (typeof saved?.[key] === "string") chosenVoices[key] = saved[key];
+} catch { /* Voice selection works without persistent storage. */ }
+const voiceKey = (voice) => voice.voiceURI || voice.name;
+function availableVoices(locale = speechLang()) {
+  try {
+    const base = locale.slice(0, 2).toLowerCase();
+    return Array.from(synth?.getVoices() || [])
+      .filter((voice) => typeof voice.lang === "string" && voice.lang.toLowerCase().replaceAll("_", "-").split("-")[0] === base)
+      .sort((a, b) => Number(b.lang.toLowerCase() === locale.toLowerCase()) - Number(a.lang.toLowerCase() === locale.toLowerCase()));
+  } catch { return []; }
+}
+function selectedVoice(locale = speechLang()) {
+  const voices = availableVoices(locale);
+  return voices.find((voice) => voiceKey(voice) === chosenVoices[locale.slice(0, 2)]) || voices[0];
+}
+function refreshVoiceChoices() {
+  const voices = availableVoices(), selected = selectedVoice();
+  $("speech-voice").replaceChildren();
+  for (const voice of voices) {
+    const option = document.createElement("option");
+    option.value = voiceKey(voice);
+    option.textContent = `${voice.name} · ${voice.lang}`;
+    option.selected = voiceKey(voice) === voiceKey(selected);
+    $("speech-voice").append(option);
+  }
+  $("speech-voice").disabled = !voices.length;
+  $("voice-choice-note").textContent = t(!synth ? "noAudio" : voices.length ? "voiceAvailable" : "voiceMissing");
+}
+// Only static copy is translated here. Dynamic source-bound speech comes from the API.
+function speechCopy(text) {
+  if (lang !== "mix") return text;
+  return Object.values(copy).find((values) => values[languages.mix] === text)?.[languages.hi] || "";
+}
+
 for (const key of keys) {
   const box = document.createElement("div");
   box.className = "field";
@@ -89,6 +126,7 @@ function paintLanguage() {
   paintReminders();
   paintJourney();
   paintAIStatus();
+  refreshVoiceChoices();
   setState(state);
   syncControls();
 }
@@ -101,12 +139,25 @@ function stopAudio() {
   if (state === "speaking") setState("ready");
 }
 
-function speak(text, manual = false, locale = speechLang()) {
+async function speak(text, manual = false, locale = speechLang()) {
   if (!synth || busy || recognition || (!manual && !$("auto-speak").checked)) return;
   stopAudio();
   audioFailed = false;
   $("audio-note").textContent = "";
   const version = audioVersion;
+  let voice = selectedVoice(locale);
+  if (!voice) {
+    $("voice-choice-note").textContent = t("voiceWaiting");
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    if (version !== audioVersion) return;
+    refreshVoiceChoices();
+    voice = selectedVoice(locale);
+  }
+  if (!voice || !text) {
+    $("audio-note").textContent = t(!voice ? "voiceMissing" : "audioError");
+    setState("error");
+    return; // Never silently send Hindi to the system's default English voice.
+  }
   const chunks = text.split(/\n+/).filter(Boolean);
   const failed = () => {
     if (version !== audioVersion) return;
@@ -127,12 +178,7 @@ function speak(text, manual = false, locale = speechLang()) {
     activeUtterance = utterance;
     utterance.lang = locale;
     utterance.rate = 0.87;
-    let voices;
-    try { voices = Array.from(synth.getVoices() || []); }
-    catch { failed(); return; }
-    const voice = voices.find((v) => v.lang.toLowerCase() === locale.toLowerCase())
-      || voices.find((v) => v.lang.toLowerCase().startsWith(locale.slice(0, 2)));
-    if (voice) utterance.voice = voice;
+    utterance.voice = voice;
     utterance.onstart = () => {
       if (version !== audioVersion) return;
       setState("speaking");
@@ -147,7 +193,7 @@ function speak(text, manual = false, locale = speechLang()) {
   next();
 }
 
-function entry(who, text, source = "rules") {
+function entry(who, text, source = "rules", playbackText = speechCopy(text)) {
   const row = document.createElement("article");
   row.className = `entry ${who}`;
   row.lang = document.documentElement.lang;
@@ -167,7 +213,7 @@ function entry(who, text, source = "rules") {
     read.textContent = t("read");
     read.dataset.audio = "";
     const locale = speechLang();
-    read.onclick = () => speak(text, true, locale);
+    read.onclick = () => speak(playbackText, true, locale);
     row.append(meta, read);
   }
   $("log").append(row);
@@ -175,9 +221,9 @@ function entry(who, text, source = "rules") {
   syncControls();
 }
 
-function answer(text, source = "rules", aloud = true) {
-  entry("assistant", text, source);
-  if (aloud) speak(text);
+function answer(text, source = "rules", aloud = true, playbackText = speechCopy(text)) {
+  entry("assistant", text, source, playbackText);
+  if (aloud) speak(playbackText);
 }
 
 function begin() {
@@ -377,7 +423,7 @@ $("review").onsubmit = async (event) => {
     visible("review", false);
     visible("confirmed", true);
     finish();
-    answer(result.text, result.source);
+    answer(result.text, result.source, true, result.speech_text);
     $("chat-input").focus();
   } catch { serviceError(); }
 };
@@ -409,7 +455,7 @@ async function submitTurn(value) {
     }
     paintJourney();
     finish();
-    answer(result.text, result.source || "rules");
+    answer(result.text, result.source || "rules", true, result.speech_text);
   } catch {
     $("chat-input").value = text;
     serviceError();
@@ -492,18 +538,27 @@ document.querySelectorAll("[data-lang]").forEach((button) => {
     lang = button.dataset.lang;
     try { localStorage.setItem("ss-language", lang); } catch { /* optional preference */ }
     paintLanguage();
-    if (!confirmed) return speak(t("welcome"));
+    if (!confirmed) return speak(speechCopy(t("welcome")));
     begin();
     try {
       const result = await post("/api/explain", {rx: confirmed, lang, demo: isDemo, confirmed: true});
       const text = stage === "chat" && result.teach
         ? result.text.split("\n").slice(0, -1).join("\n") : result.text;
       finish();
-      answer(text, result.source);
+      const playback = stage === "chat" && result.teach
+        ? result.speech_text?.split("\n").slice(0, -1).join("\n") : result.speech_text;
+      answer(text, result.source, true, playback);
     } catch { serviceError(); }
   };
 });
-$("read-welcome").onclick = () => speak(t("welcome"), true);
+$("read-welcome").onclick = () => speak(speechCopy(t("welcome")), true);
+$("test-voice").onclick = () => speak(t("voiceSample"), true);
+$("speech-voice").onchange = () => {
+  stopAudio();
+  chosenVoices[speechLang().slice(0, 2)] = $("speech-voice").value;
+  try { localStorage.setItem("ss-voices", JSON.stringify(chosenVoices)); } catch { /* optional */ }
+};
+synth?.addEventListener?.("voiceschanged", refreshVoiceChoices);
 $("stop-audio").onclick = stopAudio;
 $("auto-speak").onchange = () => { if (!$("auto-speak").checked) stopAudio(); };
 
@@ -755,7 +810,7 @@ $("retry-teach").onclick = async () => {
     clearReminderDraft();
     paintJourney();
     finish();
-    answer(result.text, result.source);
+    answer(result.text, result.source, true, result.speech_text);
     $("chat-input").focus();
   } catch { serviceError(); }
 };

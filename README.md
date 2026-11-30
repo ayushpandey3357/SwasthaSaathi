@@ -233,6 +233,23 @@ The optional model receives only a fixed fictional-demo prompt and language
 code. It can return only WARM or BRIEF; timeouts, malformed output and failures
 fall back to rules. It is not an open-ended medical model.
 
+## Hindi playback and voice selection
+
+The **Playback voice** selector lists only browser/device voices matching the
+playback language. Select a voice and use **Test voice** to listen before using
+Read aloud. Hindi and Hinglish playback uses Hindi-script text; Hinglish display
+text stays in Roman script. Confirmed medicine names and unsupported source text
+are preserved literally, not automatically transliterated or guessed.
+
+The app listens for the browser's delayed voice list and remembers your choice
+separately for Hindi and English. If no matching voice is available, it shows a
+warning rather than silently using an English default voice for Hindi. Enable or
+install a Hindi speech voice in the device's speech settings, or try another
+browser, then reload. The dropdown cannot install voices or make an existing
+synthetic voice sound natural. Pronunciation depends on the chosen voice and must
+be checked on the actual device. Text input and on-screen replies remain usable.
+No paid speech service, recorded narrator or new API key is required.
+
 ## Try the complete demo
 
 1. Select a language. Enable spoken replies if your browser has a working voice.
@@ -292,6 +309,7 @@ a separate terminal:
 .venv/bin/python tests/browser.py
 .venv/bin/python tests/journey.py
 .venv/bin/python tests/recheck.py
+.venv/bin/python tests/voices.py
 .venv/bin/python -m pip_audit -r requirements.txt --progress-spinner off
 ```
 
@@ -312,7 +330,7 @@ PowerShell equivalents (not executed in this Linux workspace):
 installed Chromium binary in restricted environments. `REQUIRE_OCR=1` makes
 smoke tests fail if native OCR is unavailable. The Docker acceptance test sets it.
 Backend tests use temporary databases. Live tests delete only their own reminders.
-The browser stores only a language preference and alert deduplication markers,
+The browser stores only language/voice preferences and alert deduplication markers,
 not prescription contents, in localStorage.
 
 Browser tests explicitly distinguish actual API interactions from simulated

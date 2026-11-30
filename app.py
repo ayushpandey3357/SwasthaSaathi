@@ -261,6 +261,8 @@ def explain_prescription(body: ExplanationRequest):
     style = choose_demo_intro(body.lang) if use_model else None
     return {
         "text": explain(body.rx, body.lang, warm=style == "warm"),
+        # Roman Hindi is display text, not suitable input for many Hindi voices.
+        "speech_text": explain(body.rx, "hi" if body.lang == "mix" else body.lang, warm=style == "warm"),
         "teach": target(body.rx) is not None,
         "scope": ["dose", "frequency", "timing", "duration"],
         "method": "deterministic_source_comparison",
@@ -271,7 +273,8 @@ def explain_prescription(body: ExplanationRequest):
 @app.post("/api/reply")
 def conversation_turn(body: ReplyRequest):
     result = reply(body.rx, body.lang, body.text, body.phase, body.misses)
-    return {**result, "source": "rules"}
+    speech = reply(body.rx, "hi", body.text, body.phase, body.misses) if body.lang == "mix" else result
+    return {**result, "speech_text": speech["text"], "source": "rules"}
 
 
 def ocr_fields(tsv: str) -> dict:
