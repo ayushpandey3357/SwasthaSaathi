@@ -9,9 +9,9 @@ RUN apt-get update \
     && install -d -o app -g app /data \
     && touch /data/.keep
 
-COPY requirements.txt ./
+COPY requirements.txt constraints.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
-COPY app.py engine.py ./
+COPY app.py engine.py teachback.py ./
 COPY web ./web
 
 ENV DB_PATH=/data/reminders.sqlite3

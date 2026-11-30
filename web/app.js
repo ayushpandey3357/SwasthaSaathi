@@ -6,14 +6,22 @@ const keys = Object.keys(labels);
 const Recognition = window.isSecureContext && (window.SpeechRecognition || window.webkitSpeechRecognition);
 const synth = ("speechSynthesis" in window && "SpeechSynthesisUtterance" in window)
   ? window.speechSynthesis : null;
-const canNotify = window.isSecureContext && "Notification" in window;
+const canNotify = window.isSecureContext && typeof window.Notification === "function"
+  && typeof window.Notification.requestPermission === "function";
 const demoBanner = "DEMO — NOT FOR MEDICAL TREATMENT";
 
 let lang = "mix", stage = "start", state = "ready", busy = false;
+try {
+  const saved = localStorage.getItem("ss-language");
+  if (Object.hasOwn(languages, saved)) lang = saved;
+} catch { /* Language selection also works when storage is blocked. */ }
 let recognition = null, isDemo = false, confirmed = null, misses = 0, previewUrl;
 let canRemind = false, pendingTime = "", reminders = null, alertFailed = false;
 let rxNote = "", reminderNote = "", audioFailed = false;
 let audioVersion = 0, audioTimer, activeUtterance;
+let understanding = "notStarted", attempts = 0, editingReminderId = null;
+let aiState = "loading", statusFailure = "statusError", statusVersion = 0, lastAlertDay = "";
+let coverage = {};
 const noticesSent = new Set();
 const reviewFields = {};
 const t = (key) => copy[key][languages[lang]];
@@ -47,8 +55,10 @@ function syncControls() {
   const blocked = busy || !!recognition;
   document.querySelectorAll("[data-lock]").forEach((el) => { el.disabled = blocked; });
   document.querySelectorAll("[data-audio]").forEach((el) => { el.disabled = blocked || !synth; });
-  $("mic").disabled = !Recognition || busy;
-  $("mic-label").textContent = t(recognition ? "stopMic" : "speak");
+  for (const id of ["mic", "chat-mic"]) {
+    $(id).disabled = !Recognition || busy;
+    $(`${id}-label`).textContent = t(recognition ? "stopMic" : "speak");
+  }
   $("auto-speak").disabled = !synth;
   $("stop-audio").disabled = !synth;
 }
@@ -77,6 +87,8 @@ function paintLanguage() {
   if (pendingTime) paintPendingTime();
   paintConfirmed();
   paintReminders();
+  paintJourney();
+  paintAIStatus();
   setState(state);
   syncControls();
 }
@@ -115,7 +127,9 @@ function speak(text, manual = false, locale = speechLang()) {
     activeUtterance = utterance;
     utterance.lang = locale;
     utterance.rate = 0.87;
-    const voices = synth.getVoices();
+    let voices;
+    try { voices = Array.from(synth.getVoices() || []); }
+    catch { failed(); return; }
     const voice = voices.find((v) => v.lang.toLowerCase() === locale.toLowerCase())
       || voices.find((v) => v.lang.toLowerCase().startsWith(locale.slice(0, 2)));
     if (voice) utterance.voice = voice;
@@ -145,13 +159,9 @@ function entry(who, text, source = "rules") {
   if (who !== "user") {
     const meta = document.createElement("small");
     meta.className = "meta";
-    const origin = {
-      rules: "Rule-based • not live AI",
-      live_intro: "Live model chose the introduction style • details are rule-based",
-      provider_fallback: "Optional model unavailable • rule-based fallback",
-      notice: "App notice",
-    };
-    meta.textContent = `${isDemo ? "Demo · " : ""}${origin[source] || origin.rules}`;
+    const origin = {rules: "rulesSource", live_intro: "liveSource",
+      provider_fallback: "fallbackSource", notice: "noticeSource"};
+    meta.textContent = `${isDemo ? "Demo · " : ""}${t(origin[source] || origin.rules)}`;
     const read = document.createElement("button");
     read.type = "button";
     read.textContent = t("read");
@@ -203,6 +213,7 @@ function serviceError() {
 }
 
 function clearReminderDraft() {
+  editingReminderId = null;
   pendingTime = "";
   visible("reminder-form", false);
   visible("reminder-review", false);
@@ -219,6 +230,13 @@ function openReview(values = {}, flags = {}, raw = "", editing = false) {
   confirmed = null;
   stage = "review";
   misses = 0;
+  attempts = 0;
+  understanding = "notStarted";
+  coverage = {};
+  visible("retry-teach", false);
+  $("assistance").checked = false;
+  visible("help-requested", false);
+  paintJourney();
   canRemind = false;
   clearReminderDraft();
   for (const key of keys) {
@@ -277,10 +295,7 @@ $("image").onchange = async () => {
   const file = $("image").files[0];
   if (!file) return;
   if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 8 * 1024 * 1024) {
-    preview();
-    openReview();
-    visible("review", false);
-    stage = "start";
+    // Keep the previous verified session intact when a new file is invalid.
     setRxNote("badImage");
     return;
   }
@@ -293,7 +308,7 @@ $("image").onchange = async () => {
     }, 18000);
     openReview(result.fields, result.flags, result.raw, result.outcome !== "candidates");
     if (result.outcome === "empty") setRxNote("ocrEmpty");
-    else if (result.outcome === "review") setRxNote("ocrReview");
+    else if (result.outcome === "review" || Object.values(result.flags).some((flag) => flag !== "candidate")) setRxNote("uncertainWarning");
     finish();
     $("edit").focus();
   } catch (err) {
@@ -348,6 +363,15 @@ $("review").onsubmit = async (event) => {
     confirmed = rx;
     stage = result.teach ? "teach" : "chat";
     misses = 0;
+    attempts = 0;
+    understanding = result.teach ? "awaiting" : "unsupported";
+    coverage = {};
+    visible("retry-teach", result.teach);
+    // A confirmed prescription can have a user-chosen check-in even if the
+    // conservative checker abstains. No dose schedule is inferred.
+    canRemind = !result.teach;
+    visible("make-reminder", canRemind);
+    paintJourney();
     paintConfirmed();
     setRxNote("");
     visible("review", false);
@@ -371,6 +395,11 @@ async function submitTurn(value) {
   begin();
   try {
     const result = await post("/api/reply", {rx: confirmed, lang, phase: stage, text, misses, confirmed: true});
+    if (result.understanding) {
+      understanding = result.understanding;
+      coverage = result.coverage || {};
+      attempts++;
+    }
     if (result.verdict === "correct") {
       stage = "chat";
       canRemind = true;
@@ -378,6 +407,7 @@ async function submitTurn(value) {
     } else if (["incorrect", "unclear"].includes(result.verdict)) {
       misses = Math.min(20, misses + 1);
     }
+    paintJourney();
     finish();
     answer(result.text, result.source || "rules");
   } catch {
@@ -396,7 +426,7 @@ $("chat-form").onsubmit = (event) => {
 $("mic").onclick = () => {
   if (!Recognition || busy) return;
   if (recognition) {
-    try { recognition.stop(); setState("transcribing"); } catch { /* onend/watchdog handles it */ }
+    try { setState("transcribing"); recognition.stop(); } catch { /* onend/watchdog handles it */ }
     return;
   }
   stopAudio();
@@ -411,7 +441,7 @@ $("mic").onclick = () => {
   current.lang = speechLang();
   current.continuous = false;
   current.interimResults = true;
-  let final = "";
+  let final = "", errorKey = "micError";
   const done = () => {
     if (recognition !== current) return;
     clearTimeout(watchdog);
@@ -422,7 +452,8 @@ $("mic").onclick = () => {
       void submitTurn(final);
     } else {
       setState("error");
-      answer(t("micError"), "notice", false);
+      answer(t(errorKey), "notice", false);
+      $("chat-input").focus();
     }
   };
   const watchdog = setTimeout(() => {
@@ -442,17 +473,34 @@ $("mic").onclick = () => {
     setState("transcribing");
   };
   current.onend = done;
-  current.onerror = done;
+  current.onerror = (event) => {
+    final = ""; // Never grade a fragment from a recognition session that failed.
+    errorKey = ["not-allowed", "service-not-allowed"].includes(event.error)
+      ? "micDenied" : event.error === "network" ? "micNetwork" : "micError";
+    done();
+  };
   setState("starting");
   syncControls();
   try { current.start(); } catch { done(); }
 };
 
+$("chat-mic").onclick = () => $("mic").onclick();
+
 document.querySelectorAll("[data-lang]").forEach((button) => {
-  button.onclick = () => {
+  button.onclick = async () => {
+    stopAudio();
     lang = button.dataset.lang;
+    try { localStorage.setItem("ss-language", lang); } catch { /* optional preference */ }
     paintLanguage();
-    speak(t("welcome"));
+    if (!confirmed) return speak(t("welcome"));
+    begin();
+    try {
+      const result = await post("/api/explain", {rx: confirmed, lang, demo: isDemo, confirmed: true});
+      const text = stage === "chat" && result.teach
+        ? result.text.split("\n").slice(0, -1).join("\n") : result.text;
+      finish();
+      answer(text, result.source);
+    } catch { serviceError(); }
   };
 });
 $("read-welcome").onclick = () => speak(t("welcome"), true);
@@ -460,8 +508,10 @@ $("stop-audio").onclick = stopAudio;
 $("auto-speak").onchange = () => { if (!$("auto-speak").checked) stopAudio(); };
 
 function paintPendingTime() {
+  const demo = editingReminderId === null ? isDemo
+    : reminders?.find((item) => item.id === editingReminderId)?.demo;
   $("pending-reminder").textContent =
-    `${t("daily")} · ${pendingTime}${isDemo ? ` · ${demoBanner}` : ""}`;
+    `${t("daily")} · ${pendingTime}${demo ? ` · ${demoBanner}` : ""}`;
 }
 function reminderStatus(key) {
   reminderNote = key;
@@ -481,8 +531,52 @@ function paintReminders() {
     row.dataset.reminderId = reminder.id;
     const line = document.createElement("span");
     line.textContent = `${reminder.time} · ${t("daily")}${reminder.demo ? " · DEMO" : ""}`;
+    const actions = document.createElement("div");
+    actions.className = "buttons";
+    const edit = document.createElement("button");
+    edit.type = "button";
+    edit.dataset.action = "edit";
+    edit.dataset.lock = "";
+    edit.textContent = t("edit");
+    edit.setAttribute("aria-label", `${t("edit")} ${reminder.time}`);
+    edit.onclick = () => {
+      clearReminderDraft();
+      editingReminderId = reminder.id;
+      $("time").value = reminder.time;
+      visible("make-reminder", false);
+      visible("reminder-form", true);
+      reminderStatus("editingReminder");
+      $("time").focus();
+    };
+    const completed = reminder.completed_on === localDay();
+    const done = document.createElement("button");
+    done.type = "button";
+    done.dataset.action = "complete";
+    done.dataset.lock = "";
+    done.textContent = t(completed ? "undo" : "done");
+    done.setAttribute("aria-label", `${done.textContent} ${reminder.time}`);
+    done.onclick = async () => {
+      begin();
+      try {
+        const updated = await api(`/api/reminders/${reminder.id}`, {
+          method: "PATCH", headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({completed_on: completed ? null : localDay(), confirmed: true}),
+        });
+        reminders = reminders.map((item) => item.id === updated.id ? updated : item);
+        reminderStatus("updated");
+        paintReminders();
+        finish();
+      } catch { reminderStatus("reminderError"); finish("error"); }
+    };
+    if (completed) {
+      row.classList.add("completed");
+      const badge = document.createElement("small");
+      badge.textContent = t("completed");
+      line.append(document.createElement("br"), badge);
+    }
     const del = document.createElement("button");
     del.type = "button";
+    del.dataset.action = "delete";
     del.dataset.lock = "";
     del.textContent = t("delete");
     del.setAttribute("aria-label", `${t("delete")} ${reminder.time}`);
@@ -491,6 +585,7 @@ function paintReminders() {
       try {
         await api(`/api/reminders/${reminder.id}`, {method: "DELETE"});
         reminders = reminders.filter((item) => item.id !== reminder.id);
+        if (editingReminderId === reminder.id) clearReminderDraft();
         reminderStatus("deleted");
         paintReminders();
         finish();
@@ -499,7 +594,8 @@ function paintReminders() {
         finish("error");
       }
     };
-    row.append(line, del);
+    actions.append(edit, done, del);
+    row.append(line, actions);
     list.append(row);
   }
   const permission = canNotify ? Notification.permission : "unavailable";
@@ -512,13 +608,14 @@ function paintReminders() {
 }
 
 $("make-reminder").onclick = () => {
+  editingReminderId = null;
   visible("make-reminder", false);
   visible("reminder-form", true);
   $("time").focus();
 };
 $("reminder-form").onsubmit = (event) => {
   event.preventDefault();
-  if (!canRemind) return;
+  if (!canRemind && editingReminderId === null) return;
   pendingTime = $("time").value;
   paintPendingTime();
   visible("reminder-form", false);
@@ -533,11 +630,17 @@ $("change-time").onclick = () => {
 };
 $("cancel-reminder").onclick = clearReminderDraft;
 $("save-reminder").onclick = async () => {
-  if (!canRemind || !pendingTime) return;
+  if ((!canRemind && editingReminderId === null) || !pendingTime) return;
   begin();
   try {
-    const result = await post("/api/reminders", {time: pendingTime, demo: isDemo, confirmed: true});
-    reminders = [...(reminders || []), result].sort((a, b) => a.time.localeCompare(b.time));
+    const result = editingReminderId === null
+      ? await post("/api/reminders", {time: pendingTime, demo: isDemo, confirmed: true})
+      : await api(`/api/reminders/${editingReminderId}`, {
+        method: "PATCH", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({time: pendingTime, confirmed: true}),
+      });
+    reminders = [...(reminders || []).filter((item) => item.id !== result.id), result]
+      .sort((a, b) => a.time.localeCompare(b.time));
     clearReminderDraft();
     reminderStatus("savedOk");
     paintReminders();
@@ -548,15 +651,22 @@ $("save-reminder").onclick = async () => {
   }
 };
 
+function localDay(now = new Date()) {
+  const two = (n) => String(n).padStart(2, "0");
+  return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
+}
+
 function checkAlerts() {
+  const today = localDay();
+  if (today !== lastAlertDay) { lastAlertDay = today; paintReminders(); }
   if (document.hidden || !canNotify || Notification.permission !== "granted") return;
   const now = new Date();
   const two = (n) => String(n).padStart(2, "0");
   const time = `${two(now.getHours())}:${two(now.getMinutes())}`;
   const day = `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
   for (const item of reminders || []) {
-    if (item.time !== time) continue;
-    const key = `ss-alert-${item.id}`;
+    if (item.time !== time || item.completed_on === day) continue;
+    const key = `ss-alert-${item.id}-${item.time}`;
     const marker = `${key}-${day}`;
     let persisted = false;
     try { persisted = localStorage.getItem(key) === day; } catch { /* use in-page deduplication */ }
@@ -584,15 +694,82 @@ $("enable-notifications").onclick = async () => {
   checkAlerts();
 };
 
+function paintJourney() {
+  $("understanding").textContent = t(understanding);
+  $("understanding-panel").dataset.result = understanding;
+  $("caregiver-summary").textContent = `${t(understanding)}
+${t($("assistance").checked ? "assistanceRequested" : "noAssistance")}`;
+  const list = $("coverage-list");
+  list.replaceChildren();
+  const statusKey = {matched: "matched", partial: "coveragePartial", missing: "coverageMissing", conflict: "coverageConflict", uncheckable: "uncheckable", not_recorded: "not_recorded"};
+  for (const [key, value] of Object.entries(coverage)) {
+    if (!keys.includes(key) || !statusKey[value]) continue;
+    const name = document.createElement("dt"), status = document.createElement("dd");
+    name.textContent = label(key);
+    status.textContent = t(statusKey[value]);
+    status.dataset.coverage = key;
+    status.dataset.result = value;
+    list.append(name, status);
+  }
+  $("attempt-count").textContent = String(attempts);
+  const current = understanding === "understood" ? "3" : confirmed ? "2" : "1";
+  document.querySelectorAll("[data-step]").forEach((item) => {
+    if (item.dataset.step === current) item.setAttribute("aria-current", "step");
+    else item.removeAttribute("aria-current");
+  });
+}
+function paintAIStatus() {
+  const key = {loading: "statusLoading", configured: "configured", keyless: "keyless", error: statusFailure}[aiState];
+  $("ai-status").textContent = t(key);
+  $("ai-status").dataset.state = aiState;
+  $("ai-status").setAttribute("aria-busy", String(aiState === "loading"));
+  $("retry-status").disabled = aiState === "loading";
+}
+async function checkAIStatus() {
+  const version = ++statusVersion;
+  aiState = "loading";
+  paintAIStatus();
+  try {
+    const result = await api("/api/status");
+    if (typeof result?.ai_configured !== "boolean") throw new Error("Invalid configuration response");
+    if (version !== statusVersion) return;
+    aiState = result.ai_configured ? "configured" : "keyless";
+  } catch (error) {
+    if (version !== statusVersion) return;
+    aiState = "error";
+    statusFailure = error.name === "AbortError" ? "statusTimeout" : "statusError";
+  }
+  paintAIStatus();
+}
+$("retry-status").onclick = checkAIStatus;
+$("retry-teach").onclick = async () => {
+  if (!confirmed) return;
+  begin();
+  try {
+    const result = await post("/api/explain", {rx: confirmed, lang, demo: isDemo, confirmed: true});
+    stage = result.teach ? "teach" : "chat";
+    understanding = result.teach ? "awaiting" : "unsupported";
+    coverage = {};
+    misses = 0;
+    canRemind = !result.teach;
+    clearReminderDraft();
+    paintJourney();
+    finish();
+    answer(result.text, result.source);
+    $("chat-input").focus();
+  } catch { serviceError(); }
+};
+$("assistance").onchange = () => {
+  visible("help-requested", $("assistance").checked);
+  paintJourney();
+};
+$("reset").onclick = () => {
+  if (window.confirm(t("resetConfirm"))) { stopAudio(); window.location.reload(); }
+};
+
 paintLanguage();
 entry("assistant", t("startReply"));
-api("/api/status").then(({ai_configured}) => {
-  $("ai-status").textContent = ai_configured
-    ? "Optional demo model configured · Prescription details and teach-back remain rule-based"
-    : "AI API key not configured · Keyless rule-based demo is available";
-}).catch(() => {
-  $("ai-status").textContent = "Could not check AI configuration. Try again if the service is unavailable.";
-});
+void checkAIStatus();
 api("/api/reminders").then((items) => {
   // Don't overwrite a reminder saved while this initial request was pending.
   if (reminders === null) reminders = items;

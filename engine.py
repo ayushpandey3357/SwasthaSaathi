@@ -81,29 +81,14 @@ QUOTED = (
     "Quotes mein parchi ke asli shabd hain. Unka matlab assume nahi kiya gaya hai.",
 )
 ASK = (
-    "Now tell me: when will you take this medicine?",
-    "अब मुझे बताइए, आप यह दवा कब लेंगे?",
-    "Ab mujhe bataiye, aap yeh medicine kab lenge?",
+    "Tell me what you understood: how much each time, how often, when, and for how long? Say or type the confirmed instructions in your own words.",
+    "आपने क्या समझा? हर बार कितनी मात्रा, कितनी बार, कब और कितने दिन? पुष्टि की हुई बातें अपने शब्दों में बोलें या लिखें।",
+    "Aapne kya samjha? Har baar kitni matra, kitni baar, kab aur kitne din? Confirm ki hui baatein apne shabdon mein boliye ya likhiye.",
 )
 NO_AUTO_CHECK = (
-    "I can't reliably check this timing with automatic teach-back. Review it with a caregiver, doctor, or pharmacist.",
-    "मैं इस समय की जानकारी अपने आप भरोसे से जाँच नहीं सकता। इसे देखभाल करने वाले, डॉक्टर या फार्मासिस्ट के साथ जाँचें।",
-    "Main is timing ko apne aap bharose se check nahi kar sakta. Caregiver, doctor ya pharmacist ke saath check karein.",
-)
-CORRECT = (
-    "You matched the written timing. This check only covers timing. Would you like to save a check-in reminder?",
-    "आपने पर्ची का समय सही बताया। यह जाँच केवल समय के लिए है। क्या आप एक रिमाइंडर सहेजना चाहेंगे?",
-    "Aapne parchi ka samay sahi bataya. Yeh check sirf timing ke liye hai. Kya aap ek reminder save karna chahenge?",
-)
-INCORRECT = (
-    "That's okay. Let's go over the written timing again, more simply.",
-    "कोई बात नहीं। मैं आपको दोबारा आसान तरीके से समझाता हूँ।",
-    "Koi baat nahi. Main aapko dobara aasaan tarike se samjhata hoon.",
-)
-UNCLEAR = (
-    "I couldn't match that answer to the timing on the prescription. Please say or type just the timing.",
-    "मैं आपके जवाब को पर्ची के समय से मिला नहीं पाया। कृपया केवल समय बोलें या लिखें।",
-    "Main aapka jawab parchi ke samay se mila nahi paya. Kripya sirf timing boliye ya likhiye.",
+    "I can't reliably check all these instructions with automatic teach-back. Review it with a caregiver, doctor, or pharmacist.",
+    "मैं इन सभी निर्देशों को अपने आप भरोसे से जाँच नहीं सकता। इसे देखभाल करने वाले, डॉक्टर या फार्मासिस्ट के साथ जाँचें।",
+    "Main in sab instructions ko apne aap bharose se check nahi kar sakta. Caregiver, doctor ya pharmacist ke saath check karein.",
 )
 GET_HELP = (
     "If it's still unclear, pause and check with a caregiver, doctor, or pharmacist.",
@@ -214,6 +199,9 @@ _ALLOWED_FREQUENCIES = {
     ("am",): ("once daily", "twice daily", "three times daily"),
 }
 _DOSE_ALIASES = {
+    "1 गोली": "1 tablet", "एक गोली": "1 tablet", "1 goli": "1 tablet",
+    "2 गोलियाँ": "2 tablets", "2 गोली": "2 tablets", "दो गोलियाँ": "2 tablets",
+    "2 goliyan": "2 tablets",
     "1 टैबलेट": "1 tablet", "एक टैबलेट": "1 tablet",
     "2 टैबलेट": "2 tablets", "दो टैबलेट": "2 tablets",
     "1 कैप्सूल": "1 capsule", "एक कैप्सूल": "1 capsule",
@@ -350,19 +338,6 @@ def reply(rx: Prescription, lang: Language, text: str, phase: str, misses: int) 
     if not teaching:
         return {"text": BOUNDARY[i], "verdict": "information"}
 
-    heard = heard_timing(text)
-    if heard and sorted(heard) == sorted(expected):
-        return {"text": CORRECT[i], "verdict": "correct"}
-
-    if heard:
-        timing, _ = render_value("timing", rx.timing, i)
-        simple = PAIR_RETRY[i] if expected == ("ab", "ad") else f"{LABELS['timing'][i]}: {timing}"
-        result = [INCORRECT[i], simple]
-        verdict = "incorrect"
-    else:
-        result = [UNCLEAR[i]]
-        verdict = "unclear"
-    if misses >= 1:
-        result.append(GET_HELP[i])
-    result.append(ASK[i])
-    return {"text": "\n".join(result), "verdict": verdict}
+    # Imported here to keep the source-rendering helpers reusable without a cycle.
+    from teachback import evaluate
+    return evaluate(rx, lang, text, misses)

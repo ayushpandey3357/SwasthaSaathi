@@ -6,6 +6,8 @@ import os
 import re
 import sqlite3
 import subprocess
+import threading
+from datetime import date
 from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 from typing import Literal
@@ -13,11 +15,12 @@ from urllib.parse import urlparse
 from urllib.request import HTTPRedirectHandler, Request as UpstreamRequest, build_opener
 
 from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps, UnidentifiedImageError
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from starlette.concurrency import run_in_threadpool
 
 from engine import DEMO, FIELDS, Language, Prescription, explain, reply, target
@@ -31,6 +34,7 @@ LLM_MODEL = os.getenv("LLM_MODEL", "").strip() or "gpt-4o-mini"
 MAX_BYTES = 8 * 1024 * 1024
 MAX_PIXELS = 12_000_000
 Image.MAX_IMAGE_PIXELS = MAX_PIXELS
+OCR_SLOTS = threading.BoundedSemaphore(2)
 
 FIELD_NAMES = {
     "medicine": ("medicine", "medicine name", "दवा", "दवा का नाम"),
@@ -64,18 +68,69 @@ async def lifespan(_app: FastAPI):
                 demo INTEGER NOT NULL CHECK (demo IN (0, 1))
             )
         """)
+        columns = {row[1] for row in db.execute("PRAGMA table_info(reminders)")}
+        if "completed_on" not in columns:
+            db.execute("ALTER TABLE reminders ADD COLUMN completed_on TEXT")
     yield
 
 
 app = FastAPI(title="Swastha Saathi", lifespan=lifespan)
-app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
+# Accept Arena's HTTPS preview without disabling Host validation globally.
+# Additional deployment hosts can be supplied as a comma-separated list.
+ALLOWED_HOSTS = ["localhost", "127.0.0.1", "*.e2b.app"]
+ALLOWED_HOSTS.extend(
+    host.strip() for host in os.getenv("ALLOWED_HOSTS", "").split(",") if host.strip()
+)
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=ALLOWED_HOSTS)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(_request: Request, exc: RequestValidationError):
+    # Pydantic errors normally echo the rejected input. Do not echo medical data.
+    known = {"body", "path", "query", "header", "rx", "lang", "confirmed", "demo",
+             "phase", "text", "misses", "time", "completed_on", "reminder_id", *FIELDS}
+    return JSONResponse(status_code=422, content={"detail": [
+        {"loc": [part if part in known else "field" for part in error["loc"]],
+         "type": error["type"], "msg": "Invalid or missing value"}
+        for error in exc.errors()
+    ]})
+
+
+@app.exception_handler(sqlite3.OperationalError)
+async def database_error(_request: Request, _exc: sqlite3.OperationalError):
+    return JSONResponse(status_code=503, content={"detail": "Saved check-ins are temporarily unavailable"})
 
 
 @app.middleware("http")
-async def no_store_api(request: Request, call_next):
-    response = await call_next(request)
+async def protect_requests(request: Request, call_next):
+    response = None
+    if request.method in {"POST", "PATCH", "PUT", "DELETE"}:
+        origin = request.headers.get("origin")
+        foreign = origin and urlparse(origin).netloc.lower() != request.headers.get("host", "").lower()
+        if foreign or request.headers.get("sec-fetch-site") == "cross-site":
+            response = JSONResponse(status_code=403, content={"detail": "Use this app from its own page"})
+        elif request.url.path.startswith("/api/") and request.url.path != "/api/ocr":
+            data = bytearray()
+            async for chunk in request.stream():
+                data.extend(chunk)
+                if len(data) > 65536:
+                    response = JSONResponse(status_code=413, content={"detail": "Request is too large"})
+                    break
+            if response is None:
+                request._body = bytes(data)
+    if response is None:
+        response = await call_next(request)
     if request.url.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    # No frame-ancestors restriction: Arena embeds the development preview.
+    if request.url.path == "/":
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; script-src 'self'; style-src 'self'; "
+            "img-src 'self' blob:; font-src 'self'; connect-src 'self'; "
+            "object-src 'none'; base-uri 'none'; form-action 'self'"
+        )
     return response
 
 
@@ -83,6 +138,8 @@ app.mount("/assets", StaticFiles(directory=ROOT / "web"), name="assets")
 
 
 class ConfirmedPrescription(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
     rx: Prescription
     lang: Language = "mix"
     confirmed: Literal[True]
@@ -104,6 +161,22 @@ class ReminderRequest(BaseModel):
     time: str = Field(pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")
     confirmed: Literal[True]
     demo: bool = False
+
+
+class ReminderUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    time: str | None = Field(default=None, pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")
+    completed_on: date | None = None
+    confirmed: Literal[True]
+
+    @model_validator(mode="after")
+    def require_change(self):
+        if self.time is None and "completed_on" not in self.model_fields_set:
+            raise ValueError("Provide a time or completion date")
+        if "time" in self.model_fields_set and self.time is None:
+            raise ValueError("Time cannot be null")
+        return self
 
 
 @app.get("/", include_in_schema=False)
@@ -134,7 +207,10 @@ class _NoRedirect(HTTPRedirectHandler):
 
 
 def _valid_llm_url(base: str) -> str | None:
-    parsed = urlparse(base.rstrip("/"))
+    try:
+        parsed = urlparse(base.rstrip("/"))
+    except ValueError:
+        return None
     if (
         parsed.scheme != "https"
         or not parsed.netloc
@@ -186,6 +262,8 @@ def explain_prescription(body: ExplanationRequest):
     return {
         "text": explain(body.rx, body.lang, warm=style == "warm"),
         "teach": target(body.rx) is not None,
+        "scope": ["dose", "frequency", "timing", "duration"],
+        "method": "deterministic_source_comparison",
         "source": "live_intro" if style else "provider_fallback" if use_model else "rules",
     }
 
@@ -249,6 +327,15 @@ def ocr_fields(tsv: str) -> dict:
 
 
 def run_ocr(data: bytes) -> dict:
+    if not OCR_SLOTS.acquire(blocking=False):
+        raise HTTPException(429, "Image reader is busy; please retry shortly")
+    try:
+        return _run_ocr(data)
+    finally:
+        OCR_SLOTS.release()
+
+
+def _run_ocr(data: bytes) -> dict:
     try:
         with Image.open(io.BytesIO(data), formats=["PNG", "JPEG", "WEBP"]) as original:
             if original.width * original.height > MAX_PIXELS:
@@ -288,13 +375,14 @@ async def read_image(request: Request):
 
 
 def reminder_row(row):
-    return {"id": row["id"], "time": row["local_time"], "demo": bool(row["demo"])}
+    return {"id": row["id"], "time": row["local_time"], "demo": bool(row["demo"]),
+            "completed_on": row["completed_on"]}
 
 
 @app.get("/api/reminders")
 def list_reminders():
     with database() as db:
-        rows = db.execute("SELECT id, local_time, demo FROM reminders ORDER BY local_time, id").fetchall()
+        rows = db.execute("SELECT id, local_time, demo, completed_on FROM reminders ORDER BY local_time, id").fetchall()
     return [reminder_row(row) for row in rows]
 
 
@@ -305,7 +393,7 @@ def save_reminder(body: ReminderRequest):
             "INSERT INTO reminders (local_time, demo) VALUES (?, ?)",
             (body.time, int(body.demo)),
         )
-        return {"id": row.lastrowid, "time": body.time, "demo": body.demo}
+        return {"id": row.lastrowid, "time": body.time, "demo": body.demo, "completed_on": None}
 
 
 @app.delete("/api/reminders/{reminder_id}", status_code=204)
@@ -315,3 +403,19 @@ def delete_reminder(reminder_id: int):
         if not result.rowcount:
             raise HTTPException(404, "Reminder not found")
     return Response(status_code=204)
+
+
+@app.patch("/api/reminders/{reminder_id}")
+def update_reminder(reminder_id: int, body: ReminderUpdate):
+    with database() as db:
+        current = db.execute("SELECT * FROM reminders WHERE id = ?", (reminder_id,)).fetchone()
+        if current is None:
+            raise HTTPException(404, "Reminder not found")
+        new_time = body.time if body.time is not None else current["local_time"]
+        completion = current["completed_on"] if body.time is None else None
+        if "completed_on" in body.model_fields_set:
+            completion = body.completed_on.isoformat() if body.completed_on else None
+        db.execute("UPDATE reminders SET local_time = ?, completed_on = ? WHERE id = ?",
+                   (new_time, completion, reminder_id))
+        return {"id": reminder_id, "time": new_time, "demo": bool(current["demo"]),
+                "completed_on": completion}

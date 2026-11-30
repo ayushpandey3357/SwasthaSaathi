@@ -8,3 +8,10 @@
 tests
 playwright-report
 test-results
+.cache
+node_modules
+docs
+scratch
+tools
+create-swastha-saathi.sh
+requirements-dev.txt

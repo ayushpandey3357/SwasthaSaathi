@@ -5,6 +5,7 @@ services:
       - "127.0.0.1:8000:8000"
     environment:
       DB_PATH: /data/reminders.sqlite3
+      ALLOWED_HOSTS: "${ALLOWED_HOSTS:-}"
       LLM_API_KEY: "${LLM_API_KEY:-}"
       LLM_BASE_URL: "${LLM_BASE_URL:-https://api.openai.com/v1}"
       LLM_MODEL: "${LLM_MODEL:-gpt-4o-mini}"

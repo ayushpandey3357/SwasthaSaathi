@@ -2,10 +2,11 @@
 import os
 
 from playwright.sync_api import expect, sync_playwright
+from browser_support import launch_browser
 
 BASE = os.getenv("BASE_URL", "http://localhost:8000")
 with sync_playwright() as playwright:
-    browser = playwright.chromium.launch()
+    browser = launch_browser(playwright)
     context = browser.new_context(viewport={"width": 390, "height": 844})
     context.add_init_script("""
         for (const name of ['SpeechRecognition', 'webkitSpeechRecognition']) {
@@ -15,6 +16,7 @@ with sync_playwright() as playwright:
     page = context.new_page()
     page.goto(BASE)
     expect(page.locator("h1")).to_have_text("Swastha Saathi")
+    page.locator('[data-lang="en"]').click()
     expect(page.locator("#ai-status")).to_contain_text("AI API key not configured")
     expect(page.locator("#mic")).to_be_disabled()
     if page.locator("#auto-speak").is_enabled():
@@ -54,7 +56,7 @@ with sync_playwright() as playwright:
     expect(page.locator("#log")).to_contain_text("कोई बात नहीं")
     expect(page.locator("#log")).to_contain_text("नाश्ता खत्म")
     expect(page.locator("#make-reminder")).to_be_hidden()
-    send("नाश्ते के बाद और रात के खाने के बाद")
+    send("2 गोलियाँ दिन में 2 बार नाश्ते के बाद और रात के खाने के बाद 5 दिन तक")
     expect(page.locator("#make-reminder")).to_be_visible()
 
     page.locator("#make-reminder").click()
@@ -71,7 +73,7 @@ with sync_playwright() as playwright:
         expect(row).to_contain_text("19:42")
         page.reload()
         expect(row).to_be_visible()
-        row.locator("button").click()
+        row.locator('[data-action="delete"]').click()
         expect(row).to_have_count(0)
     finally:
         # Isolated to the reminder this test created. A second DELETE may return 404.
