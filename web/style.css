@@ -66,3 +66,45 @@ footer { margin-bottom: 1rem; }
   .grid, .hero { grid-template-columns: minmax(0, 1fr); }
   .prototype { margin-inline-start: 0; }
 }
+
+@font-face {
+  font-family: "Saathi Devanagari";
+  src: url("/assets/fonts/devanagari.ttf") format("truetype");
+  font-weight: 100 900;
+  font-display: swap;
+  unicode-range: U+0900-097F,U+A8E0-A8FF,U+1CD0-1CFF,U+200C-200D,U+25CC;
+}
+:root { font-family: "Saathi Devanagari", system-ui, -apple-system, sans-serif; }
+a { color: #07574f; text-underline-offset: .2em; }
+a:hover { text-decoration-thickness: 2px; }
+.journey { margin: 1rem 0; }
+.journey ol { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); list-style: none; gap: .5rem; padding: 0; }
+.journey li { padding: .65rem .8rem; border: 1px solid var(--line); border-radius: .65rem; color: var(--muted); background: #fff; font-weight: 650; }
+.journey li[aria-current] { color: #fff; background: var(--green); border-color: var(--green); }
+.understanding { padding: .8rem; border-left: 4px solid var(--green); background: var(--wash); border-radius: .4rem; margin: .8rem 0; }
+.understanding[data-result="understood"] { background: #e3f5e9; border-color: #236538; }
+.understanding[data-result="clarify"], .understanding[data-result="partial"] { background: #fff4df; border-color: #875611; }
+.understanding p { margin-bottom: .3rem; font-weight: 650; }
+.caregiver { margin-block: 1rem; }
+.reminder-item.completed { border-left: 4px solid #236538; padding-left: .7rem; }
+.reminder-item > span { flex: 1 1 15rem; }
+.reminder-item .buttons { flex: 1 1 25rem; }
+body { padding-bottom: .5rem; }
+@media (max-width: 35rem) {
+  .journey ol { grid-template-columns: 1fr; gap: .3rem; }
+  .journey li { padding: .5rem .7rem; }
+  .chat-form { flex-wrap: wrap; }
+  .chat-form input { flex-basis: 70%; }
+  .wrap { width: min(100% - 1rem, 70rem); }
+}
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+
+.config-panel { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin-block: 1rem; }
+.config-panel #ai-status { flex: 1 1 28rem; margin: 0; }
+#ai-status[data-state="error"] { color: var(--error); }
+#ai-status[data-state="loading"] { font-weight: 650; }
+#caregiver-summary { white-space: pre-line; }
+#coverage-list { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: .3rem .6rem; margin-block: .7rem; }
+#coverage-list dd { margin: 0; }
+#coverage-list [data-result="matched"] { color: #236538; }
+#coverage-list [data-result="conflict"] { color: var(--error); }

@@ -1,9 +1,11 @@
 """Full API smoke test suite — run against a live keyless server."""
 import json
+import os
+import sys
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 
-BASE = "http://127.0.0.1:8000"
+BASE = os.getenv("BASE_URL", "http://127.0.0.1:8000").rstrip("/")
 results = []
 
 
@@ -47,37 +49,37 @@ for lang, phrase in [
     ("hi", "\u0928\u093e\u0936\u094d\u0924\u0947 \u0915\u0947 \u092c\u093e\u0926 \u0914\u0930 \u0930\u093e\u0924 \u0915\u0947 \u0916\u093e\u0928\u0947 \u0915\u0947 \u092c\u093e\u0926"),
     ("mix", "Nashte ke baad aur raat ke khane ke baad"),
 ]:
-    ok, _, data = call("/api/explain", {"rx": rx, "lang": lang, "demo": True})
+    ok, _, data = call("/api/explain", {"confirmed": True, "rx": rx, "lang": lang, "demo": True})
     passed = ok and data["teach"] and data["source"] == "rules" and phrase in data["text"]
     check(f"Explain {lang}", passed, f"teach={data.get('teach')} source={data.get('source')}")
 
 # === 4. Missing fields disable teach-back ===
-ok, _, data = call("/api/explain", {"rx": {**rx, "timing": "", "duration": ""}})
+ok, _, data = call("/api/explain", {"confirmed": True, "rx": {**rx, "timing": "", "duration": ""}})
 check("Missing fields no teach", ok and not data["teach"], f"teach={data.get('teach')}")
 check("Missing fields show notice", "Darj nahi hai" in data.get("text", ""), "")
 
 # === 5. Empty medicine rejects ===
-ok, status, _ = call("/api/explain", {"rx": {**rx, "medicine": ""}}, code=422)
+ok, status, _ = call("/api/explain", {"confirmed": True, "rx": {**rx, "medicine": ""}}, code=422)
 check("Empty medicine 422", ok, f"status={status}")
 
 # === 6. SAFETY: 'after meals' stays 'after meals' ===
 changed = {**rx, "timing": "after meals"}
-ok, _, data = call("/api/explain", {"rx": changed, "lang": "en"})
+ok, _, data = call("/api/explain", {"confirmed": True, "rx": changed, "lang": "en"})
 text = data.get("text", "")
 check("after meals not expanded", ok and "after meals" in text, "")
 check("no breakfast invented", "breakfast" not in text, f"text contains breakfast: {'breakfast' in text}")
 check("no dinner invented", "dinner" not in text, f"text contains dinner: {'dinner' in text}")
 
 # === 7. SAFETY: 'after meals' teach-back accepts 'after meals' ===
-ok, _, data = call("/api/reply", {"rx": changed, "text": "after meals", "lang": "en", "phase": "teach", "misses": 0})
-check("after meals correct", ok and data["verdict"] == "correct", data.get("verdict"))
+ok, _, data = call("/api/reply", {"confirmed": True, "rx": changed, "text": "after meals", "lang": "en", "phase": "teach", "misses": 0})
+check("after meals alone is partial", ok and data["understanding"] == "partial", data.get("understanding"))
 
 # === 8. SAFETY: 'after meals' teach-back rejects 'after breakfast' ===
-ok, _, data = call("/api/reply", {"rx": changed, "text": "after breakfast", "lang": "en", "phase": "teach", "misses": 0})
+ok, _, data = call("/api/reply", {"confirmed": True, "rx": changed, "text": "after breakfast", "lang": "en", "phase": "teach", "misses": 0})
 check("after meals rejects breakfast", ok and data["verdict"] != "correct", data.get("verdict"))
 
 # === 9. Incorrect teach-back (before breakfast for demo) ===
-ok, _, data = call("/api/reply", {"rx": rx, "text": "\u0928\u093e\u0936\u094d\u0924\u0947 \u0938\u0947 \u092a\u0939\u0932\u0947", "lang": "hi", "phase": "teach", "misses": 0})
+ok, _, data = call("/api/reply", {"confirmed": True, "rx": rx, "text": "\u0928\u093e\u0936\u094d\u0924\u0947 \u0938\u0947 \u092a\u0939\u0932\u0947", "lang": "hi", "phase": "teach", "misses": 0})
 check("Wrong answer (before breakfast)", ok and data["verdict"] == "incorrect",  data.get("verdict"))
 check("Gentle correction shown", "\u0928\u093e\u0936\u094d\u0924\u093e \u0916\u0924\u094d\u092e" in data.get("text", ""), "")
 
@@ -87,11 +89,11 @@ for answer, lang in [
     ("after breakfast and after dinner", "en"),
     ("nashte ke baad aur raat ke khane ke baad", "mix"),
 ]:
-    ok, _, data = call("/api/reply", {"rx": rx, "text": answer, "lang": lang, "phase": "teach", "misses": 0})
-    check(f"Correct answer {lang}", ok and data["verdict"] == "correct", data.get("verdict"))
+    ok, _, data = call("/api/reply", {"confirmed": True, "rx": rx, "text": answer, "lang": lang, "phase": "teach", "misses": 0})
+    check(f"Timing alone is partial {lang}", ok and data["understanding"] == "partial", data.get("understanding"))
 
 # === 11. Partial answer ===
-ok, _, data = call("/api/reply", {"rx": rx, "text": "after breakfast", "lang": "en", "phase": "teach", "misses": 0})
+ok, _, data = call("/api/reply", {"confirmed": True, "rx": rx, "text": "after breakfast", "lang": "en", "phase": "teach", "misses": 0})
 check("Partial (breakfast only)", ok and data["verdict"] == "incorrect", data.get("verdict"))
 
 # === 12. Ambiguous / extra words → unclear ===
@@ -100,24 +102,24 @@ for text in [
     "after breakfast and after dinner and after lunch",
     "after breakfast and after dinner with three tablets",
 ]:
-    ok, _, data = call("/api/reply", {"rx": rx, "text": text, "lang": "en", "phase": "teach", "misses": 0})
-    check(f"Unclear: {text[:42]}", ok and data["verdict"] == "unclear", data.get("verdict"))
+    ok, _, data = call("/api/reply", {"confirmed": True, "rx": rx, "text": text, "lang": "en", "phase": "teach", "misses": 0})
+    check(f"Unclear: {text[:42]}", ok and data["understanding"] == "clarify", data.get("understanding"))
 
 # === 13. Escalation on second miss ===
-ok, _, data = call("/api/reply", {"rx": rx, "text": "\u092a\u0924\u093e \u0928\u0939\u0940\u0902", "lang": "hi", "phase": "teach", "misses": 1})
+ok, _, data = call("/api/reply", {"confirmed": True, "rx": rx, "text": "\u092a\u0924\u093e \u0928\u0939\u0940\u0902", "lang": "hi", "phase": "teach", "misses": 1})
 check("Escalation miss=1", ok and "\u092b\u093e\u0930\u094d\u092e\u093e\u0938\u093f\u0938\u094d\u091f" in data.get("text", ""), "")
 
 # === 14. FAQ in chat phase ===
-ok, _, data = call("/api/reply", {"rx": rx, "text": "\u0915\u093f\u0924\u0928\u0947 \u0926\u093f\u0928", "lang": "hi", "phase": "chat", "misses": 0})
+ok, _, data = call("/api/reply", {"confirmed": True, "rx": rx, "text": "\u0915\u093f\u0924\u0928\u0947 \u0926\u093f\u0928", "lang": "hi", "phase": "chat", "misses": 0})
 check("FAQ duration", ok and "5 \u0926\u093f\u0928" in data.get("text", ""), data.get("verdict"))
 
 # === 15. Boundary in chat ===
-ok, _, data = call("/api/reply", {"rx": rx, "text": "can I skip a dose", "lang": "en", "phase": "chat", "misses": 0})
+ok, _, data = call("/api/reply", {"confirmed": True, "rx": rx, "text": "can I skip a dose", "lang": "en", "phase": "chat", "misses": 0})
 check("Boundary chat", ok and data["verdict"] == "information" and "doctor or pharmacist" in data.get("text", ""), data.get("verdict"))
 
 # === 16. Negation test: "pehle nahi, baad" ===
-ok, _, data = call("/api/reply", {"rx": rx, "text": "pehle nahi, khane ke baad", "lang": "mix", "phase": "teach", "misses": 0})
-check("Negation 'pehle nahi khane ke baad'", ok, f"verdict={data.get('verdict')} (expected unclear—negation unrecognized)")
+ok, _, data = call("/api/reply", {"confirmed": True, "rx": rx, "text": "pehle nahi, khane ke baad", "lang": "mix", "phase": "teach", "misses": 0})
+check("Negation 'pehle nahi khane ke baad'", ok and data.get("understanding") == "clarify", f"verdict={data.get('verdict')} (expected unclear—negation unrecognized)")
 
 # === 17. Reminder CRUD ===
 ok, _, before = call("/api/reminders")
@@ -165,3 +167,6 @@ for name, ok, detail in results:
     mark = "PASS" if ok else "FAIL"
     print(f"  {mark} | {name} | {detail}")
 print(f"\n{passed_count}/{total} passed")
+
+# A failing suite must fail CI and shell verification, not merely print FAIL.
+sys.exit(0 if passed_count == total else 1)

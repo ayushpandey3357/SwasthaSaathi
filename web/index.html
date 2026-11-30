@@ -13,7 +13,7 @@
   <header class="mast wrap">
     <span class="mark" aria-hidden="true">+</span>
     <div><h1>Swastha Saathi</h1><p data-copy="tagline">Prescription companion</p></div>
-    <span class="prototype">HACKATHON PROTOTYPE</span>
+    <span class="prototype">VOICE-FIRST · HEALTHCARE ACCESS</span>
   </header>
   <main class="wrap" id="main">
     <noscript>This prototype needs JavaScript. Enable it to use the prescription companion.</noscript>
@@ -47,18 +47,29 @@
       </div>
     </section>
 
-    <p id="ai-status" class="band" role="status">Checking AI configuration…</p>
+    <div class="band config-panel">
+      <p id="ai-status" role="status" aria-live="polite" aria-busy="true">Checking AI configuration…</p>
+      <button type="button" id="retry-status" data-copy="retryStatus" disabled>Retry service check</button>
+    </div>
+    <nav aria-label="Your next steps" class="journey" id="journey">
+      <ol>
+        <li data-step="1" aria-current="step" data-copy="progressReview">1 · Upload &amp; verify</li>
+        <li data-step="2" data-copy="progressTeach">2 · Listen &amp; say it back</li>
+        <li data-step="3" data-copy="progressReminder">3 · Optional check-in</li>
+      </ol>
+    </nav>
     <div class="grid">
       <section class="card" aria-labelledby="rx-head">
         <p class="step" data-copy="step1">Step 1</p>
         <h2 id="rx-head" data-copy="rx">Your prescription</h2>
         <p data-copy="demoHint">Start with the fictional demo. No personal information is needed.</p>
         <div class="buttons">
-          <button class="primary" id="demo" type="button" data-lock>Try Demo Prescription</button>
+          <button class="primary" id="demo" type="button" data-lock data-copy="demo">Try Demo Prescription</button>
           <button id="upload" type="button" data-lock data-copy="upload">Upload image</button>
           <button id="manual" type="button" data-lock data-copy="manual">Enter manually</button>
           <input id="image" type="file" accept="image/png,image/jpeg,image/webp" hidden>
         </div>
+        <p><a href="/assets/sample-prescription.png" download data-copy="sample">Download fictional OCR sample</a> · <a href="/assets/sample-prescription-hi.png" download data-copy="sampleHindi">Hindi sample</a></p>
         <p class="muted" data-copy="imageHint">One medicine at a time. JPEG, PNG, or WebP, up to 8 MiB.</p>
         <p class="demo-banner" id="demo-banner" hidden>DEMO — NOT FOR MEDICAL TREATMENT</p>
         <img id="preview" class="preview" alt="Uploaded prescription preview" hidden>
@@ -90,6 +101,16 @@
         <p class="step" data-copy="step2">Step 2</p>
         <h2 id="chat-head" data-copy="chat">Talk it through</h2>
         <p data-copy="chatHint">Speak or type. You can also ask “repeat”, “how often”, or “how long”.</p>
+        <div class="understanding" id="understanding-panel" role="status">
+          <h3 data-copy="understandingTitle">Your understanding check</h3>
+          <p id="understanding">Confirm the written details to begin.</p>
+          <small data-copy="checkScope">Compares the recorded amount, frequency, timing and duration. Not a clinical assessment.</small>
+          <dl id="coverage-list"></dl>
+          <button type="button" id="retry-teach" data-lock data-copy="retryTeach" hidden>Try the understanding check again</button>
+        </div>
+        <div class="buttons">
+          <button type="button" id="chat-mic" class="primary mic" disabled><span id="chat-mic-label">Speak</span></button>
+        </div>
         <div id="log" class="log" role="log" aria-live="polite" aria-labelledby="chat-head" tabindex="0"></div>
         <form id="chat-form" class="chat-form">
           <label for="chat-input" class="sr-only" data-copy="type">Type your answer or question</label>
@@ -126,6 +147,19 @@
         <p id="notification-status" role="status"></p>
         <button id="enable-notifications" type="button" data-copy="enableAlerts">Enable browser alerts</button>
       </div>
+    </section>
+    <section class="card caregiver" aria-labelledby="caregiver-head">
+      <h2 id="caregiver-head" data-copy="caregiver">For family &amp; caregivers</h2>
+      <p class="muted" data-copy="localSummary">Session summary · only on this screen. Nothing is sent to family.</p>
+      <p id="caregiver-summary" role="status" aria-live="polite"></p>
+      <p><span data-copy="attempts">Understanding answers checked</span>: <strong id="attempt-count">0</strong></p>
+      <label class="check"><input type="checkbox" id="assistance"> <span data-copy="assistance">I would like someone to help</span></label>
+      <p id="help-requested" class="band" data-copy="helpRequested" hidden></p>
+      <details>
+        <summary data-copy="reset">Clear this session</summary>
+        <p class="muted" data-copy="resetNote"></p>
+        <button type="button" id="reset" data-lock data-copy="reset">Clear this session</button>
+      </details>
     </section>
     <footer class="band" data-copy="disclaimer">This prototype reads back existing instructions. It does not diagnose, prescribe, or replace a clinician.</footer>
   </main>

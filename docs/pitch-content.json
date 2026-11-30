@@ -1,0 +1,270 @@
+[
+  {
+    "kicker": "BUILD FOR BHARAT · HEALTHCARE ACCESS",
+    "title": "Swastha Saathi",
+    "subtitle": "Hear the instruction. Verify the source. Describe it back.",
+    "blocks": [
+      [
+        "A companion, not a prescriber",
+        "A voice-first Hindi, English and Hinglish prototype for understanding one existing medicine instruction at a time."
+      ],
+      [
+        "Our focused promise",
+        "Make instruction misunderstandings visible, explain the same confirmed information more simply, and help a patient or caregiver ask for clarification."
+      ],
+      [
+        "Built by",
+        "Ayush Kumar Pandey · Solo prototype · November 2026"
+      ]
+    ],
+    "footer": "Prototype only. Not a medical device or a substitute for a clinician."
+  },
+  {
+    "kicker": "01 · THE PROBLEM",
+    "title": "A written instruction is not always understood.",
+    "subtitle": "The difficult moment comes after the consultation.",
+    "blocks": [
+      [
+        "The patient",
+        "Small text, unfamiliar words, language differences or hearing and reading difficulties can make written instructions hard to follow."
+      ],
+      [
+        "The caregiver",
+        "A family member may need to help explain a prescription, but cannot tell whether a simple yes means the written instructions were understood."
+      ],
+      [
+        "Why it matters",
+        "An unanswered question about an instruction should lead to clarification, not a guess. This prototype targets that communication gap; it does not claim improved clinical outcomes."
+      ]
+    ]
+  },
+  {
+    "kicker": "02 · USERS & REACH",
+    "title": "Start with people who need a patient explanation.",
+    "subtitle": "Primary audience: Hindi-speaking older adults and people with limited health literacy; caregivers can assist.",
+    "blocks": [
+      [
+        "Initial setting",
+        "A proposed small, supervised pilot at one willing pharmacy or clinic in Lucknow. No partnership or recruitment is claimed."
+      ],
+      [
+        "Bottom-up opportunity estimate",
+        "Planning assumption: 1 site × 5 invitations per day × 20 days = 100 invitations. At an assumed 30% opt-in, about 30 people could try the prototype. These are estimates, not measured demand or national market size."
+      ],
+      [
+        "Discovery before scale",
+        "Interview patients, caregivers and pharmacists about language, consent, accessibility, device access and what they actually need help understanding."
+      ]
+    ]
+  },
+  {
+    "kicker": "03 · THE SOLUTION",
+    "title": "One complete journey. No open-ended medical advice.",
+    "subtitle": "Upload → OCR → user review → explanation → teach-back → optional check-in.",
+    "blocks": [
+      [
+        "1. Review the source",
+        "Upload JPEG, PNG or WebP. Local OCR proposes fields from one printed, explicitly labeled medicine. Unknown fields stay blank; the user compares and confirms against the original."
+      ],
+      [
+        "2. Hear and respond",
+        "Hear a controlled explanation in English, Hindi or Hinglish. Describe the confirmed amount each time, frequency, timing and duration. Typed answers work when speech is unavailable."
+      ],
+      [
+        "3. Close the loop",
+        "See understood, partially understood or needs clarification. Ask someone for help, or save a user-chosen daily check-in. No automatic dose schedule is created."
+      ]
+    ]
+  },
+  {
+    "kicker": "04 · THE PRODUCT",
+    "title": "Designed for reassurance, not chatbot complexity.",
+    "subtitle": "Large controls, readable type, local-language text and a clear next step.",
+    "blocks": [
+      [
+        "Prescription review",
+        "Image preview, unverified OCR text, editable fields, source-comparison confirmation and clear missing-information warnings."
+      ],
+      [
+        "Guided conversation",
+        "Speak or type the recorded amount, frequency, timing and duration. Replay an explanation or ask a narrow follow-up such as how often or how long. Unsupported medical questions are redirected to a professional."
+      ],
+      [
+        "Practical support",
+        "Session-only caregiver summary and help request; daily check-in creation, editing, completion, undo and deletion. No pretend family synchronization."
+      ]
+    ]
+  },
+  {
+    "kicker": "05 · DIFFERENTIATION",
+    "title": "Teach-back compares more than timing.",
+    "subtitle": "Four source points, transparent feedback and a chance to try again.",
+    "blocks": [
+      [
+        "A fictional example",
+        "The confirmed sample says 1 tablet, twice daily, after breakfast and dinner, for 5 days. Repeating only the timing is partial. Describing all four supported points without conflicts can match the source."
+      ],
+      [
+        "Three transparent outcomes",
+        "Understood: all four recorded points match. Partially understood: some match and others are missing. Needs clarification: a conflict, uncertainty or unsupported wording prevents a reliable comparison. Retry is available."
+      ],
+      [
+        "A conservative boundary",
+        "This is deterministic source comparison with a limited multilingual grammar, not an LLM or clinical assessment. Unsupported, incomplete or inconsistent source instructions are not automatically graded. No new instruction is inferred."
+      ]
+    ]
+  },
+  {
+    "kicker": "06 · ARCHITECTURE",
+    "title": "One app. Local OCR. Minimal stored data.",
+    "subtitle": "Vanilla HTML/CSS/JavaScript → same-origin FastAPI → controlled engine and SQLite.",
+    "blocks": [
+      [
+        "Browser",
+        "Language controls, upload preview, review, Web Speech recognition, speech synthesis, session-only conversation and best-effort active-tab notifications."
+      ],
+      [
+        "Backend",
+        "FastAPI + Pydantic validate requests. Pillow normalizes images; native Tesseract reads English/Hindi text. A conservative parser and engine.py produce source-bound explanations and instruction checks."
+      ],
+      [
+        "Storage and packaging",
+        "SQLite stores only check-in time, demo marker and completion date. No images, medicine names or conversation text are stored in the database. Docker Compose defines one app container and a named data volume."
+      ]
+    ]
+  },
+  {
+    "kicker": "07 · AI & VOICE DEPENDENCIES",
+    "title": "Honest about what is AI, and what is rules.",
+    "subtitle": "No secret key is required for the core demonstration.",
+    "blocks": [
+      [
+        "Voice",
+        "Browser speech recognition may send audio to the browser vendor and may need internet. Synthesis relies on available browser/OS voices. Hindi and Hinglish use the hi-IN locale."
+      ],
+      [
+        "OCR and explanations",
+        "Tesseract is local OCR. Explanations use a controlled multilingual glossary, literal quotes for unsupported text, and explicit missing-data notices. Teach-back uses conservative matching rules."
+      ],
+      [
+        "Optional cloud model",
+        "An OpenAI-compatible model can choose between two approved introduction styles only for the unchanged fictional demo. Output is validated. It receives no uploaded prescription or patient conversation. Its role is intentionally limited."
+      ]
+    ]
+  },
+  {
+    "kicker": "08 · COST & AVAILABILITY",
+    "title": "A fallback must remain useful and honest.",
+    "subtitle": "Keyless does not mean offline voice or zero operating cost.",
+    "blocks": [
+      [
+        "Current fallback ladder",
+        "No cloud model: labeled rule-based response. OCR unavailable or unclear: manual source transcription and confirmation. Speech unsupported, blocked or offline: text input and on-screen explanations."
+      ],
+      [
+        "Cost and service risks",
+        "Local OCR consumes CPU; images and concurrent OCR work are bounded. Hosting and support still cost money. Browser speech has platform and availability constraints. Optional model usage has provider pricing and timeout risks."
+      ],
+      [
+        "If speech changes or becomes costly",
+        "Measure speech demand and failure rate first. Evaluate an explicitly budgeted local/open speech model or service alternative before rollout. No such alternative or guaranteed offline speech is implemented today."
+      ]
+    ]
+  },
+  {
+    "kicker": "09 · SAFETY & PRIVACY",
+    "title": "When uncertain, do not invent.",
+    "subtitle": "User-confirmed transcription is not clinical validation.",
+    "blocks": [
+      [
+        "Medical boundaries",
+        "No diagnosis, prescribing, treatment changes, missed-dose advice or medicine recommendations. Unclear or missing instructions should be checked with a doctor or pharmacist."
+      ],
+      [
+        "Data boundaries",
+        "Do not use real patient data during judging. Images and conversation stay transient in the app; browser speech providers may process audio. No regulatory or medical compliance is claimed."
+      ],
+      [
+        "Deployment boundaries",
+        "This is a single-user/shared-instance prototype with no account isolation. Reminders are check-ins, not dosing schedules or adherence records. Notifications are best-effort only while the page is open and active."
+      ]
+    ]
+  },
+  {
+    "kicker": "10 · FIRST USERS",
+    "title": "Earn trust with a small assisted pilot.",
+    "subtitle": "Proposed acquisition plan — not existing traction.",
+    "blocks": [
+      [
+        "Step 1: validate the workflow",
+        "Ask one willing pharmacist or clinician to review the communication boundaries. Use fictional printed examples and obtain appropriate consent for usability research."
+      ],
+      [
+        "Step 2: recruit locally",
+        "Offer short, assisted sessions to Hindi-speaking adults and caregivers. Use a simple QR code or supervised device, not broad promotion as a medical service."
+      ],
+      [
+        "Step 3: learn from failure",
+        "Measure completion rate, recognition failures, instruction mismatches identified and requests for assistance. Use observations to improve the interface, not to claim medical benefit."
+      ]
+    ]
+  },
+  {
+    "kicker": "11 · LAUNCH & GROWTH",
+    "title": "Reliability is the gate to expansion.",
+    "subtitle": "A phased plan with explicit stop conditions.",
+    "blocks": [
+      [
+        "Before a pilot",
+        "Complete real-device voice tests, independent Docker startup, OCR testing on varied layouts, accessibility review and qualified clinical-safety feedback."
+      ],
+      [
+        "During the pilot",
+        "Set a measurable completion target with the pilot team. Record failures with consent and without unnecessary medical data. Pause if source transcription or explanations become misleading."
+      ],
+      [
+        "Before public growth",
+        "Add authentication/isolation, retention controls, abuse protections, professional language review and an evaluated speech strategy. Expand to another site or language only after the earlier gates are met."
+      ]
+    ]
+  },
+  {
+    "kicker": "12 · FUTURE SCOPE",
+    "title": "Broaden carefully, without weakening the source.",
+    "subtitle": "Roadmap ideas, not current functionality.",
+    "blocks": [
+      [
+        "Language and accessibility",
+        "Evaluate more Indian languages and accents with native speakers. Test screen readers, low-end phones, hearing limitations and assisted-use scenarios."
+      ],
+      [
+        "Prescription handling",
+        "Evaluate varied printed layouts and multi-medicine separation with explicit review. Handwriting and abbreviations require a much stronger validation approach; never silently infer them."
+      ],
+      [
+        "Caregiver and reminders",
+        "Explore consent-based sharing and dependable reminders only with identity, isolation and delivery infrastructure. Current summaries are screen-local; current alerts are not background push."
+      ]
+    ]
+  },
+  {
+    "kicker": "13 · IMPACT & CLOSE",
+    "title": "Make the next question easier to ask.",
+    "subtitle": "A smaller promise, demonstrated clearly.",
+    "blocks": [
+      [
+        "What we can show",
+        "A user reviews a source, hears confirmed instructions, describes amount, frequency, timing and duration, sees a mismatch corrected and optionally saves a check-in. The demo uses fictional data."
+      ],
+      [
+        "What we will measure",
+        "Can people finish the flow? Can they identify unclear information? Does source comparison reveal missing or conflicting points? Clinical outcomes and adherence improvement are not established."
+      ],
+      [
+        "Next step",
+        "Seek a willing clinical/pharmacy reviewer and a small consent-based usability pilot. Repository: github.com/ayushpandey3357/SwasthaSaathi · Ayush Kumar Pandey"
+      ]
+    ],
+    "footer": "Swastha Saathi · An explanation companion, never a replacement for professional care."
+  }
+]

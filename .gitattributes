@@ -1,0 +1,9 @@
+# Keep generated deliverables and bundled font data out of textual diffs.
+*.pdf binary
+*.png binary
+*.ttf binary
+
+# Markdown uses two trailing spaces for a deliberate hard line break.
+*.md whitespace=-blank-at-eol
+# Preserve the bundled upstream license verbatim.
+web/fonts/OFL.txt whitespace=-blank-at-eol
