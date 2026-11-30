@@ -112,3 +112,9 @@ body { padding-bottom: .5rem; }
 .voice-settings { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-block: .65rem; }
 .voice-settings label { font-weight: 650; }
 .voice-settings select { font: inherit; min-height: 2.75rem; min-width: 0; max-width: 100%; flex: 1 1 12rem; padding: .4rem; border: 1px solid #52736d; border-radius: .55rem; background: white; color: var(--ink); }
+
+.emergency { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; border: 2px solid var(--error); margin-bottom: 1rem; }
+.emergency > div { flex: 1 1 28rem; min-width: 0; }
+.emergency p { margin-bottom: .4rem; overflow-wrap: anywhere; }
+.emergency-call { display: inline-flex; align-items: center; justify-content: center; min-height: 3rem; padding: .75rem 1rem; border-radius: .6rem; background: var(--error); color: #fff; font-weight: 750; text-align: center; overflow-wrap: anywhere; max-width: 100%; }
+.emergency-call:hover { color: #fff; background: #682110; }

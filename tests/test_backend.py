@@ -317,3 +317,14 @@ def test_speech_does_not_translate_or_guess_unknown_source(client):
     assert "“UNREADABLE”" in result["speech_text"]
     assert "दर्ज नहीं है" in result["speech_text"]
     assert "नाश्ते के बाद" not in result["speech_text"]
+
+
+
+def test_emergency_contact_present_without_api_or_confirmation(client):
+    html = client.get("/").text
+    assert 'href="tel:112"' in html
+    assert 'id="emergency-call"' in html
+    assert 'aria-describedby="emergency-note emergency-fallback"' in html
+    assert "does not book or dispatch an ambulance" in html
+    assert "do not make test calls" in html
+    assert "Outside India" in html

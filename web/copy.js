@@ -7,6 +7,10 @@ export const labels = {
   duration: ["Duration", "अवधि", "Kitne din"],
 };
 export const copy = {
+  emergencyTitle: ["Need an ambulance? Emergency help — India", "एम्बुलेंस चाहिए? आपातकालीन मदद — भारत", "Ambulance chahiye? Emergency madad — Bharat"],
+  emergencyCall: ["Call 112 — Emergency services (India)", "112 पर कॉल करें — आपातकालीन सेवा (भारत)", "112 par call karein — Emergency seva (Bharat)"],
+  emergencyNote: ["Opens your phone dialer. Complete the call and give your location to request an ambulance. This app does not book or dispatch an ambulance.", "इससे फ़ोन का डायलर खुलेगा। कॉल मिलाएँ और एम्बुलेंस माँगने के लिए अपना स्थान बताएँ। यह ऐप एम्बुलेंस बुक या रवाना नहीं करता।", "Isse phone ka dialer khulega. Call milayein aur ambulance maangne ke liye apni location batayein. Yeh app ambulance book ya dispatch nahi karta."],
+  emergencyFallback: ["If the dialer does not open, dial 112 manually. Emergency use only — do not make test calls. Outside India, use your local emergency number.", "डायलर न खुले तो खुद 112 डायल करें। केवल आपात स्थिति में कॉल करें — जाँचने के लिए कॉल न करें। भारत के बाहर स्थानीय आपातकालीन नंबर इस्तेमाल करें।", "Dialer na khule toh khud 112 dial karein. Sirf emergency mein call karein — test call na karein. Bharat ke bahar local emergency number use karein."],
   tagline: ["Prescription companion", "पर्ची समझने में मदद", "Parchi samajhne ka saathi"],
   hello: ["Welcome", "नमस्ते!", "Namaste!"],
   welcome: [

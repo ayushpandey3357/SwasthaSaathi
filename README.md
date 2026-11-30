@@ -233,6 +233,21 @@ The optional model receives only a fixed fictional-demo prompt and language
 code. It can return only WARM or BRIEF; timeouts, malformed output and failures
 fall back to rules. It is not an open-ended medical model.
 
+## Emergency contact — India
+
+The dashboard has a prominent **Call 112 — Emergency services (India)** link.
+[India's official ERSS FAQ](https://112.gov.in/faq) lists 112 for emergency
+police, fire and ambulance assistance. On a supported phone, `tel:112` opens the
+phone's calling interface; the user must complete the call, explain the emergency
+and provide their location to request an ambulance. The app does not book or
+dispatch one, detect the caller's location, or confirm that a call connected.
+
+The number remains visible for manual dialing if a desktop/browser has no phone
+handler. It is accessible without a prescription, API key, microphone or working
+JavaScript. Outside India, use the local emergency number. **Do not make test
+calls to emergency services.** Automated tests intercept link activations and
+never contact 112; actual phone calls and dispatch are not verified.
+
 ## Hindi playback and voice selection
 
 The **Playback voice** selector lists only browser/device voices matching the
@@ -310,6 +325,7 @@ a separate terminal:
 .venv/bin/python tests/journey.py
 .venv/bin/python tests/recheck.py
 .venv/bin/python tests/voices.py
+.venv/bin/python tests/emergency.py
 .venv/bin/python -m pip_audit -r requirements.txt --progress-spinner off
 ```
 
