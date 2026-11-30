@@ -65,8 +65,8 @@ teachback.py               conservative four-field instruction comparison
 web/                       UI, translations, styles, font and fictional sample
 Dockerfile                 Python app + native English/Hindi Tesseract
  docker-compose.yml        service, local port 8000, named data volume
-requirements.txt           pinned direct runtime dependencies
-constraints.txt            tested transitive runtime versions
+requirements.txt           flat pinned runtime dependencies for pip/build tools
+constraints.txt            matching tested runtime pins (checked by tests)
 requirements-dev.txt       test / audit / pitch-building tools
  tests/test_backend.py     isolated API, safety, OCR-parser and migration tests
  tests/test_teachback.py   multi-field comparison and adversarial source tests
@@ -167,6 +167,13 @@ The verified deployment path is a long-running Python service using the Dockerfi
 native Tesseract (`eng` + `hin`) and a writable persistent `/data` volume. Importing
 this repository into a serverless platform does not automatically run that Dockerfile
 or provide its OS packages and persistent storage.
+
+The runtime `requirements.txt` uses flat exact package pins rather than a
+`-c constraints.txt` include: Vercel's requirements parser rejected that include
+with `PYTHON_REQUIREMENTS_PARSE_ERROR` in the reported build. The same tested
+versions remain recorded in `constraints.txt`, and a regression test checks they
+stay synchronized. Redeploy the commit containing this fix to retry the build;
+a successful dependency parse is not proof of runtime compatibility.
 
 For a Vercel `FUNCTION_INVOCATION_FAILED` screen, inspect the deployment's **runtime
 function logs** before assigning a cause. A Ready deployment is not proof that the

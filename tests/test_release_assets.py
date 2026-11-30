@@ -42,6 +42,29 @@ def test_readme_setup_and_troubleshooting_contract():
             assert (ROOT / link.split("#")[0]).is_file(), link
 
 
+def test_runtime_requirements_are_flat_and_preserve_tested_pins():
+    """Vercel's requirements parser rejected the previous -c include directive.
+
+    This checks the manifest contract, not a live Vercel build or deployment.
+    """
+    def pins(filename):
+        result = {}
+        for line in (ROOT / filename).read_text().splitlines():
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            match = re.fullmatch(r"([A-Za-z0-9_.-]+)==([A-Za-z0-9_.+!-]+)", line)
+            assert match, f"{filename} must contain only flat exact pins: {line}"
+            name = re.sub(r"[-_.]+", "-", match[1]).lower()
+            assert name not in result, f"Duplicate package: {name}"
+            result[name] = match[2]
+        return result
+
+    runtime = pins("requirements.txt")
+    assert runtime == pins("constraints.txt"), "Keep the tested runtime versions unchanged"
+    assert {"fastapi", "pydantic", "uvicorn", "pillow"} <= runtime.keys()
+
+
 def test_pitch_pdf_and_three_minute_plan():
     pdf = PdfReader(ROOT / "docs/pitch-deck.pdf")
     assert len(pdf.pages) == 14
