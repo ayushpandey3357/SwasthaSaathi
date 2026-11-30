@@ -2,6 +2,11 @@
 
 **Hear the instruction. Verify the source. Say it back.**
 
+**[Try the live demo](https://swastha-saathi.vercel.app/)**
+
+Use fictional data only. The deployed homepage is reachable; live OCR, physical
+voice/audio and reminder persistence have not been independently verified.
+
 A voice-first Hindi / English / Hinglish prescription-understanding prototype
 for **Build for Bharat (Scaler), Round 2**. Intended for older adults, people
 with limited health literacy, and their family caregivers.
